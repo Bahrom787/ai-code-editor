@@ -1,0 +1,107 @@
+# AI Code Editor: full stack.
+#   cp .env.example .env   # fill in JWT_SECRET, SANDBOX_TOKEN, POSTGRES_PASSWORD and an AI provider
+#   docker compose up -d --build
+# Open http://localhost:3000
+#
+# Local models: `docker compose --profile ollama up -d` and set OLLAMA_BASE_URL=http://ollama:11434 in .env.
+
+name: ai-code-editor
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: editor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: editor
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U editor -d editor"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [internal]
+
+  # Builds the image that user code runs in (Python 3.12 + Node 22, no network at run time).
+  # It only needs to exist on the Docker host; this container exits right away.
+  sandbox-image:
+    build: ./sandbox/image
+    image: ace-sandbox:latest
+    command: ["true"]
+    restart: "no"
+    network_mode: none
+
+  # Runner: starts one locked-down container per command. It talks to the Docker
+  # daemon through the socket, so it is reachable only from the backend network.
+  sandbox:
+    build: ./sandbox
+    restart: unless-stopped
+    depends_on:
+      sandbox-image:
+        condition: service_completed_successfully
+    environment:
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN:?set SANDBOX_TOKEN in .env}
+      SANDBOX_IMAGE: ace-sandbox:latest
+      SANDBOX_MEMORY: ${SANDBOX_MEMORY:-256m}
+      SANDBOX_CPUS: ${SANDBOX_CPUS:-0.5}
+      SANDBOX_PIDS: ${SANDBOX_PIDS:-128}
+      SANDBOX_MAX_CONCURRENT: ${SANDBOX_MAX_CONCURRENT:-4}
+      SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [internal]
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql+asyncpg://editor:${POSTGRES_PASSWORD}@postgres:5432/editor
+      SANDBOX_URL: http://sandbox:8100
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      sandbox:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [internal, default]
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [default]
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    networks: [default]
+
+networks:
+  default:
+  # Postgres and the sandbox runner are not reachable from the frontend container.
+  internal:
+    internal: true
+
+volumes:
+  pgdata:
+  ollama:
