@@ -64,7 +64,7 @@ jobs:
         env:
           SANDBOX_E2E_IMAGE: ace-sandbox:latest
           SANDBOX_E2E_REQUIRED: "1"
-        run: pytest -q -rs tests
+        run: pytest -q -rs -s tests
       - name: Compose stack - runner reaches Docker only through the guard
         run: |
           cp .env.example .env

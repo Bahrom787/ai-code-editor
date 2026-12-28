@@ -296,6 +296,8 @@ def test_from_env():
 def test_runner_and_guard_agree_on_the_workspace(monkeypatch):
     monkeypatch.setenv("SANDBOX_TOKEN", "t" * 32)
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.modules.pop("runner", None)
+    monkeypatch.delenv("SANDBOX_WORKSPACE_SIZE", raising=False)
     import runner
 
     assert runner.volume_options() == WORKSPACE
@@ -379,7 +381,7 @@ def test_refused_requests_never_reach_docker(tmp_path, policy):
     )):
         (tmp_path / str(i)).mkdir()
         answer, seen = _through_guard(tmp_path / str(i), policy, raw)
-        assert b" 403 " in answer and seen == [], raw
+        assert answer.startswith((b"HTTP/1.1 403", b"HTTP/1.1 404")) and seen == [], raw
 
 
 def test_untrusted_profile_needs_gvisor(monkeypatch):

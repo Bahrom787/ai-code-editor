@@ -187,14 +187,16 @@ def test_cpu_limit(runner, host):
 
 
 def test_process_limit(runner, host):
-    command = "i=0; while [ $i -lt 300 ]; do sleep 6 & i=$((i+1)); done; echo spawned-all"
-    with running(runner, host, command, timeout=12) as (c, box):
-        peak = 0
-        for _ in range(4):
-            peak = max(peak, c.stats(stream=False).get("pids_stats", {}).get("current", 0))
+    # The loop runs in a subshell that dies when it cannot fork; the main shell stays to be measured.
+    command = "(i=0; while [ $i -lt 300 ]; do sleep 8 & i=$((i+1)); done; echo spawned-all); exec sleep 6"
+    with running(runner, host, command, timeout=15) as (c, box):
+        time.sleep(1)
+        peak = c.stats(stream=False)["pids_stats"]["current"]
+    print(f"processes: {peak}")
     assert 0 < peak <= 64, peak
     end, out = box["result"]
     if not RUNTIME:
+        assert "spawned-all" not in out
         assert "can't fork" in out or "Resource temporarily unavailable" in out, (end, out)
 
 
