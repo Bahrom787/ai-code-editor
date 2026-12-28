@@ -1,0 +1,18 @@
+{
+  "codes": {
+    "memory_shortage": "out-of-memory", "insufficient_memory": "out-of-memory", "device_lost": "server",
+    "model_not_installed": "model-not-found", "model_not_found": "model-not-found",
+    "context_length_exceeded": "context-overflow", "request_too_large": "context-overflow",
+    "insufficient_quota": "no-credits", "billing_error": "no-credits", "invalid_api_key": "unauthorized",
+    "authentication_error": "unauthorized", "rate_limit_exceeded": "rate-limited", "rate_limit_error": "rate-limited", "overloaded_error": "server"
+  },
+  "text": [
+    ["out-of-memory", "out of memory|insufficient (?:memory|vram)|not enough (?:memory|vram)|failed to allocate|unable to allocate|cudamalloc"],
+    ["context-overflow", "context (?:length|window|size)|n_ctx|maximum context|too many tokens|exceeds? the (?:context|maximum)|prompt is too long|context overflow"],
+    ["no-vision", "(?:does(?: not|n't)|do(?: not|n't)|cannot|can't) (?:support|accept|process|handle|read) (?:any )?(?:image|picture|vision|visual|multi-?modal)|(?:image|vision|multi-?modal)s?(?: input| content)?(?:s)? (?:is|are) not supported|mmproj|not a (?:multi-?modal|vision) model|no endpoints found that support image"],
+    ["no-model-loaded", "no models? (?:is |are )?loaded|load a model"],
+    ["model-not-found", "model[^.]{0,80}(?:not found|does not exist|not available|unknown)|no model (?:with|named|found)|invalid model"],
+    ["no-credits", "insufficient (?:credits|funds|balance|quota)|spend(?:ing)? limit|credit balance"]
+  ],
+  "status": { "401": "unauthorized", "402": "no-credits", "403": "unauthorized", "404": "model-not-found", "408": "timeout", "413": "context-overflow", "421": "bad-address", "429": "rate-limited" }
+}
