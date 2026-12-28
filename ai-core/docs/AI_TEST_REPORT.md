@@ -1,0 +1,38 @@
+# Отчёт о проверках
+
+28.12.2026, [PR №4](https://github.com/Bahrom787/ai-code-editor/pull/4).
+
+**Все автоматические проверки ниже идут с тестовым сервером `testkit/stand-in-server.mjs`. Он отвечает заготовленными словами, модели в нём нет.** Они подтверждают, что код правильно отправляет запросы и переживает сбои. О качестве и скорости настоящего ИИ они не говорят ничего.
+
+## Автоматические
+
+| Что | Где идёт | Итог |
+| --- | --- | --- |
+| Библиотека на Python, два HTTP-клиента | GitHub, Linux и Windows | 183 прошли |
+| Библиотека на TypeScript | GitHub, Linux и Windows | 137 прошли |
+| Бэкенд AI Code Editor | GitHub, Linux, PostgreSQL | 27 прошли, 2 пропущены (им нужен запущенный runner песочницы) |
+| Фронтенд: типы, линтер, сборка | GitHub | прошло |
+| Скрипт проверки отказывается принять тестовый сервер за модель | GitHub | прошло |
+
+Что требует раздел 15 и где это проверено:
+
+| Требование | Тест |
+| --- | --- |
+| Успешный запрос, шесть видов серверов | `test_every_api_answers` |
+| Поток | примеры `cases/streams.json`, кусками по 1, 7 и 10 000 символов |
+| Сбой провайдера, неверный ключ, нет модели | `test_failures_have_one_code_each`, `test_wrong_key_and_no_server` |
+| Долгое ожидание | `test_timeouts` |
+| Обрыв посреди ответа | `test_partial_answer_is_delivered_before_the_failure` |
+| Переполнение контекста | `test_context_is_fitted_and_said`, `test_what_cannot_fit_is_refused_not_cut` |
+| Отмена | `test_stop_closes_the_connection_and_frees_the_queue`, `test_cancelled_task` |
+| Лимиты, 429 | `test_user_limits`, `test_retries_are_few_and_wait_as_told`, `test_budget_…` |
+| Приватность | `test_consent_key_and_secrets`, `test_permission_…`, `cases/secrets.json` |
+| Маршруты | `test_a_question_never_leaves_the_computer_without_permission` и соседние |
+| Прежние настройки | `test_models_list`, `test_chat_ollama`, `cases/addresses.json` |
+
+## Не проверено
+
+- LM Studio, Magnitude, Qwen3 и Qwen4 на вашем ПК: ответы, скорость, память, длинные разговоры, несколько приложений сразу. Для этого `check-ai.cmd` и список в [LOCAL_AI_SETUP.md](LOCAL_AI_SETUP.md).
+- Настоящие ответы облачных сервисов: ключей в тестах нет.
+- Доступ из Docker Desktop на Windows к LM Studio и Magnitude.
+- Новый вид списка моделей и чисел под ответом: код собран и проверен типами, на экране его никто не смотрел.
