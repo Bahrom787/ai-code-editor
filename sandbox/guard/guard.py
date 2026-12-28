@@ -87,7 +87,7 @@ class Policy:
     volumes: set[str] = field(default_factory=set)
 
     @classmethod
-    def from_env(cls, env=os.environ) -> "Policy":
+    def from_env(cls, env=os.environ) -> Policy:
         image = env.get("GUARD_IMAGE", "")
         label = env.get("GUARD_LABEL", "")
         if not image or not label:
@@ -396,7 +396,7 @@ class Guard:
             await self._handle(reader, writer)
         except (ConnectionError, asyncio.IncompleteReadError):
             pass
-        except Exception:  # noqa: BLE001 - never let one request take the guard down
+        except Exception:  # never let one request take the guard down
             log.exception("guard error")
         finally:
             writer.close()
@@ -474,7 +474,7 @@ class Guard:
                 tasks.append(asyncio.create_task(_pipe(reader, up_writer)))
             else:
                 tasks.append(asyncio.create_task(_drain_until_eof(reader)))
-            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for t in pending:
                 t.cancel()
         finally:
