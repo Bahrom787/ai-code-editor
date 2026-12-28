@@ -246,6 +246,34 @@ def test_other_calls_are_refused(policy, method, target):
         policy.route(method, target)
 
 
+@pytest.mark.parametrize(
+    "head",
+    [
+        "GET /_ping HTTP/1.1\r\nHost: d\r\nX: a\n\nGET /containers/json HTTP/1.1\nHost: d",  # LF inside a header
+        "GET /_ping HTTP/1.1\nX: a\r\nHost: d",  # LF inside the request line
+        "GET /_ping HTTP/1.1\r\nHost: d\rX: a",
+        "GET /_ping HTTP/1.1\r\nHost: d\x00",
+        "GET /_ping  HTTP/1.1\r\nHost: d",
+        "GET /_ping HTTP/1.0\r\nHost: d",
+        "GET http://d/_ping HTTP/1.1\r\nHost: d",
+        "GET /_ping HTTP/1.1\r\nHost : d",
+        "GET /_ping HTTP/1.1\r\nHost: d\r\n folded: x",
+        "GET /_ping HTTP/1.1\r\nno colon",
+    ],
+)
+def test_ambiguous_heads_are_refused(head):
+    """Anything that Docker's HTTP parser could split differently than the guard does."""
+    with pytest.raises(Denied):
+        guard._parse_head(head.encode("latin-1"))
+
+
+def test_plain_head_is_read():
+    head = f"POST /v1.43/containers/{CID}/start HTTP/1.1\r\nHost: d:2375\r\nContent-Length: 0\r\nAccept: */*"
+    assert guard._parse_head(head.encode()) == (
+        "POST", f"/v1.43/containers/{CID}/start", {"host": "d:2375", "content-length": "0", "accept": "*/*"},
+    )
+
+
 def test_tracking():
     p = Policy(image=IMAGE, label=LABEL)
     p.created("container-create", 201, json.dumps({"Id": CID, "Warnings": []}).encode())
@@ -276,27 +304,16 @@ def test_runner_and_guard_agree_on_the_workspace(monkeypatch):
 @pytest.mark.parametrize(
     "head",
     [
-        "GET /_ping HTTP/1.0",
-        "GET /_ping HTTP/1.1 x",
-        "GET  /_ping HTTP/1.1",
         "get /_ping HTTP/1.1",
-        "GET http://docker/_ping HTTP/1.1",
         "CONNECT /_ping HTTP/1.1",
         "GET /_ping HTTP/1.1\r\nHost: a\r\nHost: b",
-        "GET /_ping HTTP/1.1\r\nX-A: a\nX-B: b",
-        "GET /_ping HTTP/1.1\r\nX-A: a\rX-B: b",
-        "GET /_ping HTTP/1.1\r\nX-A: a\x00",
-        "GET /_ping HTTP/1.1\r\n folded",
-        "GET /_ping HTTP/1.1\r\nX A: b",
-        "GET /_ping HTTP/1.1\r\nX-A : b",
-        "GET /_ping HTTP/1.1\r\nno colon",
         "POST /containers/create HTTP/1.1\r\nTransfer-Encoding: chunked",
         "POST /containers/create HTTP/1.1\r\nContent-Length: +5",
         "POST /containers/create HTTP/1.1\r\nContent-Length: 5, 5",
         "POST /containers/create HTTP/1.1\r\nContent-Length: 5\r\nContent-Length: 6",
     ],
 )
-def test_ambiguous_requests_are_refused(head):
+def test_other_unusual_heads_are_refused(head):
     with pytest.raises(Denied):
         guard._parse_head(head.encode("latin-1"))
 
