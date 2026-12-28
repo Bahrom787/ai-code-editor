@@ -1,5 +1,6 @@
 from functools import lru_cache
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -50,6 +51,10 @@ class Settings(BaseSettings):
     # Sandbox runner
     sandbox_url: str = "http://localhost:8100"
     sandbox_token: str = "change-me-sandbox-token"
+    # Address the web port is published on (docker-compose passes APP_BIND here).
+    app_bind: str = "127.0.0.1"
+    # The app is open to other people, but every one of them is trusted (family, own team).
+    sandbox_trust_users: bool = False
 
     # GitHub
     github_client_id: str = ""
@@ -76,6 +81,16 @@ class Settings(BaseSettings):
             return [v.strip() for v in value.split(",") if v.strip()]
         return value
 
+
+    @property
+    def needs_strong_isolation(self) -> bool:
+        """True when strangers may reach the app: it listens beyond this computer, is served over
+        HTTPS, or has a public address. Then code runs only in the untrusted sandbox profile."""
+        if self.sandbox_trust_users:
+            return False
+        local = ("localhost", "127.0.0.1", "::1")
+        public_address = (urlsplit(self.frontend_url).hostname or "localhost") not in local
+        return self.app_bind not in local or self.cookie_secure or public_address
 
     @model_validator(mode="after")
     def _refuse_weak_secrets_in_production(self):

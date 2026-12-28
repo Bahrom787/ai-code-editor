@@ -28,6 +28,21 @@ def test_redact_keeps_code_readable():
     assert KEY not in out and GH not in out and out.count(HIDDEN) == 2
 
 
+def test_redact_unknown_bearer_token():
+    assert "q7Xk" not in redact("curl -H 'Authorization: Bearer q7XkP0aa11bb22cc33dd44'")
+    assert redact("Bearer tokens are sent in a header") == "Bearer tokens are sent in a header"
+
+
+def test_key_cut_by_the_terminal_window_is_still_hidden():
+    """Only the last 8000 characters are sent: a key across that edge must be masked first."""
+    project = SimpleNamespace(name="demo", runtime="python", description=f"ключ {KEY}")
+    tail = "x" * (8000 - 30)
+    data = ChatIn(message="?", mode="chat", model="test/model-a", terminal_output=f"start {KEY}\n{tail}")
+    messages, _ = build_messages(project, [], data, [])
+    text = "\n".join(m["content"] for m in messages)
+    assert KEY[-25:] not in text and KEY not in text
+
+
 def test_prompt_has_no_secrets():
     project = SimpleNamespace(name="demo", runtime="python", description="")
     files = [
