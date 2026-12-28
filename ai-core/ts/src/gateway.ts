@@ -51,6 +51,8 @@ export interface ChatRequest {
   info?: ModelInfo
   /** The content is source code: redaction leaves out rules made for prose. */
   code?: boolean
+  /** Mask only secrets of a known shape (exercises with made-up passwords). */
+  known_only?: boolean
   backup?: ChatRequest
   /** Internet connections a failure may move to. */
   allowed?: readonly string[]
@@ -278,7 +280,7 @@ export class Gateway {
     if (r.info?.images === false && r.messages.some(m => m.images?.length)) throw new AiError('no-vision')
     const removed: Record<string, number> = {}
     const clean = r.messages.map(m => {
-      const { text, found } = redact(m.content, { code: r.code ?? false })
+      const { text, found } = redact(m.content, { code: r.code ?? false, known_only: r.known_only ?? false })
       for (const [kind, count] of Object.entries(found)) removed[kind] = (removed[kind] ?? 0) + count
       return { ...m, content: text }
     })
@@ -337,7 +339,7 @@ export class Gateway {
         }
       }
       answer.write(stats, this.clock())
-      if (answer.usage.input && !messages.some(m => m.images?.length)) this.ratios.set(ratioKey(conn, r.model), answer.usage.input / Math.max(1, estimateMessages(messages, r.tools)))
+      if (answer.usage.input && !messages.some(m => m.images?.length || m.audio?.length)) this.ratios.set(ratioKey(conn, r.model), answer.usage.input / Math.max(1, estimateMessages(messages, r.tools)))
       if (!answer.text.trim() && !answer.called) throw new AiError('empty-response', stats.finish === 'length' || stats.finish === 'max_tokens' ? 'length' : '')
       yield { kind: 'done', stats }
     } finally {

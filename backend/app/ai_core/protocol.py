@@ -12,6 +12,7 @@ from .registry import Connection
 from .thinking import Unwrap, parse_arguments
 from .model import Event, Message, ModelInfo, Params, ToolCall, ToolSpec
 
+_AUDIO = re.compile(r"^data:audio/([a-z0-9.+-]{1,20});base64,([A-Za-z0-9+/=]+)$")
 _IMAGE = re.compile(r"^data:(image/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$")
 
 
@@ -42,6 +43,13 @@ def _pictures(message: Message) -> list[tuple[str, str]]:
             raise AiError("bad-request", "images must be PNG, JPEG, WebP or GIF data, not links")
         found.append((match.group(1), match.group(2)))
     return found
+
+
+def _sounds(message: Message) -> list[tuple[str, str]]:
+    found = [_AUDIO.match(url) for url in message.audio]
+    if not all(found):
+        raise AiError("bad-request", "sound must be data, not a link")
+    return [(m.group(1), m.group(2)) for m in found if m]
 
 
 def _effort(conn: Connection, params: Params, info: ModelInfo | None) -> str | None:
@@ -91,12 +99,11 @@ def _openai(conn, model, messages, p, tools, schema, json_mode, stream, info) ->
     def wire(m: Message) -> dict:
         if m.role == "tool":
             return {"role": "tool", "tool_call_id": m.tool_call_id, "content": m.content}
-        pictures = _pictures(m)
         out: dict = {"role": m.role, "content": m.content}
-        if pictures:
-            out["content"] = [{"type": "text", "text": m.content}] + [
-                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}} for mime, data in pictures
-            ]
+        media = [{"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}} for mime, data in _pictures(m)]
+        media += [{"type": "input_audio", "input_audio": {"data": data, "format": kind}} for kind, data in _sounds(m)]
+        if media:
+            out["content"] = [{"type": "text", "text": m.content}, *media]
         if m.tool_calls:
             out["tool_calls"] = [
                 {"id": c.id, "type": "function",
@@ -168,6 +175,8 @@ def _anthropic_messages(messages: list[Message]) -> tuple[str, list[dict]]:
             text = [{"type": "text", "text": m.content}] if m.content else []
             add("assistant", text + [{"type": "tool_use", "id": c.id, "name": c.name, "input": c.arguments} for c in m.tool_calls])
         elif m.role == "user":
+            if m.audio:
+                raise AiError("bad-request", "this service takes no sound")
             pictures = [{"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}} for mime, data in _pictures(m)]
             add("user", pictures + ([{"type": "text", "text": m.content}] if m.content else []))
     return "\n\n".join(m.content for m in messages if m.role == "system" and m.content), out
@@ -190,7 +199,8 @@ def _gemini(conn, model, messages, p, tools, schema, json_mode, stream, info) ->
             text = [{"text": m.content}] if m.content else []
             add("model", text + [{"functionCall": {"name": c.name, "args": c.arguments}, **(c.opaque or {})} for c in m.tool_calls])
         elif m.role == "user":
-            add("user", [{"inlineData": {"mimeType": mime, "data": data}} for mime, data in _pictures(m)] + ([{"text": m.content}] if m.content else []))
+            media = _pictures(m) + [(f"audio/{kind}", data) for kind, data in _sounds(m)]
+            add("user", [{"inlineData": {"mimeType": mime, "data": data}} for mime, data in media] + ([{"text": m.content}] if m.content else []))
     names_of = {"temperature": "temperature", "top_p": "topP", "stop": "stopSequences", "seed": "seed"}
     config: dict = {names_of[k]: v for k, v in _sampling(conn, p).items()}
     if p.max_tokens:
@@ -315,6 +325,7 @@ def parse_models(conn: Connection, data: object) -> list[ModelInfo]:
             max_output=_num(top.get("max_completion_tokens")),
             efforts=_strings(_dict(item.get("reasoning")).get("supported_efforts")),
             images="image" in inputs if inputs is not None else None,
+            audio="audio" in inputs if inputs is not None else None,
             documents="file" in inputs if inputs is not None else None,
             tools="tools" in params if params is not None else None,
             structured=bool({"structured_outputs", "response_format"} & set(params)) if params is not None else None,

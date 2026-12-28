@@ -9,6 +9,7 @@ import type { Message, ToolSpec } from './types.ts'
 export const CUT = '\n…[обрезано: не поместилось в контекст модели]'
 const FRAME = 4 // tokens around every message
 const IMAGE = 1200 // an image costs different amounts in different models; this is on the high side
+const AUDIO = 2000 // so does sound
 const FLOOR = 60 // tokens left of a shortened text, so the model sees what it was
 
 function weight(ch: string): number {
@@ -27,7 +28,7 @@ export function estimateTokens(text: string): number {
 }
 
 const estimateMessage = (m: Message): number =>
-  estimateTokens(m.content + (m.tool_calls ?? []).map(c => c.name + JSON.stringify(c.arguments)).join('')) + FRAME + IMAGE * (m.images?.length ?? 0)
+  estimateTokens(m.content + (m.tool_calls ?? []).map(c => c.name + JSON.stringify(c.arguments)).join('')) + FRAME + IMAGE * (m.images?.length ?? 0) + AUDIO * (m.audio?.length ?? 0)
 
 export const estimateMessages = (messages: readonly Message[], tools: readonly ToolSpec[] = []): number =>
   messages.reduce((n, m) => n + estimateMessage(m), 0) + tools.reduce((n, t) => n + estimateTokens(t.name + t.description + JSON.stringify(t.parameters)) + FRAME, 0)

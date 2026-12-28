@@ -32,7 +32,7 @@ OpenRouter и Vercel описаны по документации: их серв
 
 Сведения берутся только из ответа сервера. Каждое поле `true`, `false` или отсутствует, что значит «неизвестно». По имени модели ничего не угадывается.
 
-`images`, `documents`, `tools`, `structured`, `embeddings`, `text`, `context_max`, `context_loaded`, `max_output`, `parallel`, `efforts`, `loaded`, `quantization`, `size_bytes`, `price_in`, `price_out`. Потоковый ответ есть у всех одиннадцати.
+`images`, `audio`, `documents`, `tools`, `structured`, `embeddings`, `text`, `context_max`, `context_loaded`, `max_output`, `parallel`, `efforts`, `loaded`, `quantization`, `size_bytes`, `price_in`, `price_out`. Потоковый ответ есть у всех одиннадцати.
 
 ## События ответа
 

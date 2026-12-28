@@ -68,6 +68,7 @@ class ChatRequest:
     price: Price | None = None
     info: ModelInfo | None = None  # what is known about the model (from `check`)
     code: bool = False  # the content is source code: redaction leaves out rules made for prose
+    known_only: bool = False  # mask only secrets of a known shape (exercises with made-up passwords)
     backup: "ChatRequest | None" = None
     allowed: set[str] = field(default_factory=set)  # internet connections a failure may move to
     stream: bool = True
@@ -213,7 +214,7 @@ class Gateway:
             raise AiError("no-vision")
         clean, removed = [], {}
         for m in r.messages:
-            text, found = redact(m.content, code=r.code)
+            text, found = redact(m.content, code=r.code, known_only=r.known_only)
             for kind, count in found.items():
                 removed[kind] = removed.get(kind, 0) + count
             clean.append(replace(m, content=text))
@@ -276,7 +277,7 @@ class Gateway:
 
     def _learn(self, conn: Connection, model: str, messages: list[Message], tools: list[ToolSpec] | None, answer: "_Answer") -> None:
         counted = answer.usage.get("input")
-        if counted and not any(m.images for m in messages):
+        if counted and not any(m.images or m.audio for m in messages):
             self._ratios[(conn.id, model)] = counted / max(1, estimate_messages(messages, tools))
 
     async def _once(self, conn: Connection, http: HttpRequest, answer: "_Answer") -> AsyncIterator[Event]:

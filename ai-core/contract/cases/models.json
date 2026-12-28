@@ -1,7 +1,7 @@
 [
   { "name": "magnitude", "connection": { "kind": "magnitude" },
     "list": { "object": "list", "data": [{ "id": "magnitudedev/Qwen4-35B-A3B-Magnitude", "name": "Qwen4 35B-A3B", "context_length": 65536, "architecture": { "input_modalities": ["text", "image"] }, "supported_parameters": ["tools", "response_format"], "reasoning": { "supported_efforts": ["off", "low", "high", "xhigh"] } }] },
-    "models": [{ "id": "magnitudedev/Qwen4-35B-A3B-Magnitude", "name": "Qwen4 35B-A3B", "context_max": 65536, "efforts": ["off", "low", "high", "xhigh"], "images": true, "documents": false, "tools": true, "structured": true }] },
+    "models": [{ "id": "magnitudedev/Qwen4-35B-A3B-Magnitude", "name": "Qwen4 35B-A3B", "context_max": 65536, "efforts": ["off", "low", "high", "xhigh"], "images": true, "audio": false, "documents": false, "tools": true, "structured": true }] },
   { "name": "lm studio 0.4", "connection": { "kind": "lmstudio" },
     "list": { "data": [{ "id": "qwen/qwen3-30b-a3b-2507" }, { "id": "embed" }, { "id": "other" }] },
     "details": { "http://127.0.0.1:1234/api/v1/models": { "models": [
@@ -22,7 +22,7 @@
     "models": [{ "id": "qwen3:30b", "loaded": true, "context_max": 40960, "context_loaded": 4096, "efforts": ["low", "high"], "images": false, "tools": true, "embeddings": false, "text": true }, { "id": "b", "loaded": false }] },
   { "name": "openrouter", "connection": { "kind": "openrouter" },
     "list": { "data": [{ "id": "qwen/qwen3-30b-a3b", "name": "Qwen: Qwen3 30B A3B", "context_length": 40960, "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] }, "pricing": { "prompt": "0.0000001", "completion": "0.0000003" }, "top_provider": { "context_length": 40960, "max_completion_tokens": 8192 }, "supported_parameters": ["temperature"] }, { "name": "no id" }, 5] },
-    "models": [{ "id": "qwen/qwen3-30b-a3b", "name": "Qwen: Qwen3 30B A3B", "context_max": 40960, "max_output": 8192, "images": false, "documents": false, "tools": false, "structured": false, "text": true, "price_in": 0.1, "price_out": 0.3 }] },
+    "models": [{ "id": "qwen/qwen3-30b-a3b", "name": "Qwen: Qwen3 30B A3B", "context_max": 40960, "max_output": 8192, "images": false, "audio": false, "documents": false, "tools": false, "structured": false, "text": true, "price_in": 0.1, "price_out": 0.3 }] },
   { "name": "openai says only the id", "connection": { "kind": "openai" }, "list": { "data": [{ "id": "gpt-x", "object": "model" }] }, "models": [{ "id": "gpt-x" }] },
   { "name": "anthropic", "connection": { "kind": "anthropic" },
     "list": { "data": [{ "id": "claude-x", "display_name": "Claude X", "max_input_tokens": 200000, "max_tokens": 64000, "capabilities": { "image_input": { "supported": true }, "pdf_input": { "supported": true }, "structured_outputs": { "supported": true }, "effort": { "supported": true, "low": { "supported": true }, "medium": { "supported": true }, "high": { "supported": true }, "xhigh": null, "max": { "supported": false } } } }] },

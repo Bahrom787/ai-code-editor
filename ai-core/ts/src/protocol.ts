@@ -37,6 +37,15 @@ const pictures = (m: Message): { mime: string; data: string }[] =>
     return { mime: match[1]!, data: match[2]! }
   })
 
+const AUDIO = /^data:audio\/([a-z0-9.+-]{1,20});base64,([A-Za-z0-9+/=]+)$/
+
+const sounds = (m: Message): { format: string; data: string }[] =>
+  (m.audio ?? []).map(url => {
+    const match = AUDIO.exec(url)
+    if (!match) throw new AiError('bad-request', 'sound must be data, not a link')
+    return { format: match[1]!, data: match[2]! }
+  })
+
 /** The effort to send: as set, unless the server lists efforts for this model and it is not there. */
 function effortFor(conn: Connection, params: Params, info: ModelInfo | undefined): string | null {
   const { effort } = params
@@ -86,10 +95,11 @@ type Part = Pick<HttpRequest, 'url'> & { body: Json }
 function openai(conn: Connection, messages: readonly Message[], o: Built): Part {
   const wire = (m: Message): Json => {
     if (m.role === 'tool') return { role: 'tool', tool_call_id: m.tool_call_id, content: m.content }
-    const images = pictures(m)
-    const content = images.length
-      ? [{ type: 'text', text: m.content }, ...images.map(i => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } }))]
-      : m.content
+    const media = [
+      ...pictures(m).map(i => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } })),
+      ...sounds(m).map(s => ({ type: 'input_audio', input_audio: { data: s.data, format: s.format } })),
+    ]
+    const content = media.length ? [{ type: 'text', text: m.content }, ...media] : m.content
     const calls = m.tool_calls?.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.arguments) }, ...c.opaque }))
     return { role: m.role, content, ...(calls?.length ? { tool_calls: calls } : {}) }
   }
@@ -129,6 +139,7 @@ function collect<K extends string>(field: K): { out: Json[]; add: (role: string,
 function anthropicMessages(messages: readonly Message[]): Json[] {
   const { out, add } = collect('content')
   for (const m of messages) {
+    if (m.audio?.length) throw new AiError('bad-request', 'this service takes no sound')
     const text = m.content ? [{ type: 'text', text: m.content }] : []
     if (m.role === 'tool') add('user', [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: m.content }])
     else if (m.role === 'assistant') add('assistant', [...text, ...(m.tool_calls ?? []).map(c => ({ type: 'tool_use', id: c.id, name: c.name, input: c.arguments }))])
@@ -166,7 +177,7 @@ function gemini(conn: Connection, messages: readonly Message[], o: Built): Part 
     const text = m.content ? [{ text: m.content }] : []
     if (m.role === 'tool') add('user', [{ functionResponse: { name: names.get(m.tool_call_id ?? '') ?? m.name ?? 'tool', response: { result: m.content } } }])
     else if (m.role === 'assistant') add('model', [...text, ...(m.tool_calls ?? []).map(c => ({ functionCall: { name: c.name, args: c.arguments }, ...c.opaque }))])
-    else if (m.role === 'user') add('user', [...pictures(m).map(i => ({ inlineData: { mimeType: i.mime, data: i.data } })), ...text])
+    else if (m.role === 'user') add('user', [...[...pictures(m), ...sounds(m).map(s => ({ mime: `audio/${s.format}`, data: s.data }))].map(i => ({ inlineData: { mimeType: i.mime, data: i.data } })), ...text])
   }
   const config: Json = Object.fromEntries(Object.entries(sampling(conn, o.params)).map(([k, v]) => [GEMINI_NAMES[k] ?? k, v]))
   if (o.params.max_tokens) config['maxOutputTokens'] = o.params.max_tokens
@@ -276,7 +287,7 @@ function openaiModel(id: string, item: Json): ModelInfo {
     id, name: name === id ? undefined : name,
     context_max: num(item['context_length']) ?? num(top['context_length']), max_output: num(top['max_completion_tokens']),
     efforts: strings(asObject(item['reasoning'])['supported_efforts']),
-    images: inputs?.includes('image'), documents: inputs?.includes('file'), tools: params?.includes('tools'),
+    images: inputs?.includes('image'), audio: inputs?.includes('audio'), documents: inputs?.includes('file'), tools: params?.includes('tools'),
     structured: params?.some(p => p === 'structured_outputs' || p === 'response_format'),
     text: strings(asObject(item['architecture'])['output_modalities'])?.includes('text'),
     price_in: price(pricing['prompt']), price_out: price(pricing['completion']),

@@ -102,7 +102,7 @@ def test_addresses():
 def test_secrets():
     data = cases("secrets")
     for case in data["cases"]:
-        text, found = ai.redact(case["in"], code=case.get("code", False))
+        text, found = ai.redact(case["in"], code=case.get("code", False), known_only=case.get("known_only", False))
         assert (text.replace("[скрыто: похоже на секрет]", "[X]"), found) == (case["out"], case["found"]), case["in"]
     assert all(ai.is_secret_file(p) for p in data["files"]["secret"])
     assert not any(ai.is_secret_file(p) for p in data["files"]["open"])

@@ -32,13 +32,14 @@ const CHECKS: Record<string, (text: string) => boolean> = { luhn, iban }
 /**
  * Replaces keys, passwords, card numbers and account numbers. `code` leaves out the rules made for
  * ordinary text, which would damage source code. Patterns do not find every secret: this is a safety
- * net, not a guarantee.
+ * net, not a guarantee. `known_only` masks only values whose shape gives them away and keeps
+ * `password = "..."`: exercises are full of made-up passwords that the model has to see.
  */
-export function redact(text: string, { marker = MARKER, code = false }: { marker?: string; code?: boolean } = {}): { text: string; found: Record<string, number> } {
+export function redact(text: string, { marker = MARKER, code = false, known_only = false }: { marker?: string; code?: boolean; known_only?: boolean } = {}): { text: string; found: Record<string, number> } {
   const found: Record<string, number> = {}
   const start = marker.split(' ')[0]!
   for (const { rule, pattern } of RULES) {
-    if (code && rule.scope === 'text') continue
+    if (((code || known_only) && rule.scope === 'text') || (known_only && rule.scope === 'name')) continue
     text = text.replace(pattern, (match: string, before: unknown, secret: unknown) => {
       const hidden = rule.secret === 2 ? String(secret) : match
       if (hidden.includes(start) || (rule.check && !CHECKS[rule.check]!(hidden))) return match

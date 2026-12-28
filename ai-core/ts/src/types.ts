@@ -24,6 +24,8 @@ export interface Message {
   content: string
   /** data:image/...;base64,... only, never links. */
   images?: string[]
+  /** data:audio/<format>;base64,... */
+  audio?: string[]
   tool_calls?: ToolCall[]
   tool_call_id?: string
   name?: string
@@ -60,6 +62,7 @@ export interface ModelInfo {
   parallel?: number
   efforts?: string[]
   images?: boolean
+  audio?: boolean
   documents?: boolean
   tools?: boolean
   structured?: boolean

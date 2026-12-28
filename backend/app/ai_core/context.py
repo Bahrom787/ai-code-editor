@@ -12,6 +12,7 @@ from .model import Message, ToolSpec
 CUT = "\n…[обрезано: не поместилось в контекст модели]"
 FRAME = 4  # tokens around every message
 IMAGE = 1200  # an image costs different amounts in different models; this is on the high side
+AUDIO = 2000  # so does sound
 FLOOR = 60  # tokens left of a shortened text, so the model sees what it was
 
 
@@ -32,7 +33,7 @@ def estimate_tokens(text: str) -> int:
 
 def estimate_message(m: Message) -> int:
     calls = "".join(f"{c.name}{c.arguments}" for c in m.tool_calls)
-    return estimate_tokens(m.content + calls) + FRAME + IMAGE * len(m.images)
+    return estimate_tokens(m.content + calls) + FRAME + IMAGE * len(m.images) + AUDIO * len(m.audio)
 
 
 def estimate_messages(messages: list[Message], tools: list[ToolSpec] | None = None) -> int:

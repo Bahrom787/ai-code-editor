@@ -562,6 +562,10 @@ export const secrets = {
   },
   {
    "kind": "token",
+   "re": "(?<![A-Za-z0-9_:])\\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"
+  },
+  {
+   "kind": "token",
    "re": "(bearer\\s+)([A-Za-z0-9._~+/=-]{20,})",
    "i": true,
    "secret": 2
@@ -576,12 +580,14 @@ export const secrets = {
    "kind": "password",
    "re": "((?<![A-Za-z0-9_])[A-Za-z0-9_.-]*(?:secret|password|passwd|token|api[_-]?key|access[_-]?key|private[_-]?key)[A-Za-z0-9_.-]*[\"']?\\s*[:=]\\s*[\"'])([^\"'\\s]{8,})(?=[\"'])",
    "i": true,
-   "secret": 2
+   "secret": 2,
+   "scope": "name"
   },
   {
    "kind": "password",
    "re": "((?:^|\\n)[ \\t]*(?:export[ \\t]+)?[A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY)[A-Z0-9_]*[ \\t]*=[ \\t]*)([^\\s\"'#()]{8,})(?=[ \\t]*(?:\\r?\\n|$))",
-   "secret": 2
+   "secret": 2,
+   "scope": "name"
   },
   {
    "kind": "password",

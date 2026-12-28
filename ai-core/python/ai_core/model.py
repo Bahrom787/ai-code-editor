@@ -25,6 +25,7 @@ class Message:
     role: Role
     content: str = ""
     images: list[str] = field(default_factory=list)  # data:image/...;base64,... only, never links
+    audio: list[str] = field(default_factory=list)  # data:audio/<format>;base64,...
     tool_calls: list[ToolCall] = field(default_factory=list)
     tool_call_id: str | None = None
     name: str | None = None
@@ -64,6 +65,7 @@ class ModelInfo:
     parallel: int | None = None
     efforts: list[str] | None = None
     images: bool | None = None
+    audio: bool | None = None
     documents: bool | None = None
     tools: bool | None = None
     structured: bool | None = None

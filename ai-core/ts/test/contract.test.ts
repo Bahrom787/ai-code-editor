@@ -88,7 +88,7 @@ test('addresses', () => {
 test('secrets', () => {
   const { cases: list, files } = cases('secrets')
   for (const c of list) {
-    const { text, found } = ai.redact(c.in, { code: c.code })
+    const { text, found } = ai.redact(c.in, { code: c.code, known_only: c.known_only })
     assert.deepEqual([text.replaceAll(ai.MARKER, '[X]'), found], [c.out, c.found], c.in)
   }
   for (const path of files.secret) assert.ok(ai.isSecretFile(path), path)

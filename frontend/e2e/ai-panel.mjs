@@ -33,7 +33,7 @@ try {
 
   const ask = async (text) => {
     await page.getByLabel("Сообщение ассистенту").fill(text);
-    await page.getByRole("button", { name: "Отправить" }).click();
+    await page.getByRole("button", { name: "Отправить", exact: true }).click();
   };
   await ask("Объясни main.py");
   await page.getByText("Это ответ тестового сервера, не модели.").waitFor();

@@ -31,13 +31,15 @@ def _iban(text: str) -> bool:
 _CHECKS = {"luhn": _luhn, "iban": _iban}
 
 
-def redact(text: str, *, marker: str = MARKER, code: bool = False) -> tuple[str, dict[str, int]]:
+def redact(text: str, *, marker: str = MARKER, code: bool = False, known_only: bool = False) -> tuple[str, dict[str, int]]:
     """Replaces keys, passwords, card numbers and account numbers. Returns the text and what was found.
     `code=True` leaves out the rules made for ordinary text, which would damage source code.
+    `known_only=True` masks only values whose shape gives them away and keeps `password = "..."`:
+    exercises are full of made-up passwords that the model has to see.
     Patterns do not find every secret: this is a safety net, not a guarantee."""
     found: Counter = Counter()
     for rule, pattern in _RULES:
-        if code and rule.get("scope") == "text":
+        if ((code or known_only) and rule.get("scope") == "text") or (known_only and rule.get("scope") == "name"):
             continue
         group = rule.get("secret", 0)
 
