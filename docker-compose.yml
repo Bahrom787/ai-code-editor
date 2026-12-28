@@ -33,15 +33,45 @@ services:
     restart: "no"
     network_mode: none
 
-  # Runner: starts one locked-down container per command. It talks to the Docker
-  # daemon through the socket, so it is reachable only from the backend network.
+  # sandbox-guard: the ONLY container with the Docker socket. Whoever controls the socket
+  # controls the host, so the runner no longer has it. The guard forwards just the calls the
+  # runner needs and refuses any container that is not locked down (see sandbox/guard/guard.py).
+  # It is reachable only on the sandbox-ctl network, which only the runner joins.
+  # Rootless Docker: set DOCKER_SOCKET to its socket, e.g. /run/user/1000/docker.sock.
+  sandbox-guard:
+    build: ./sandbox/guard
+    restart: unless-stopped
+    environment:
+      GUARD_IMAGE: ace-sandbox:latest
+      GUARD_LABEL: ace-sandbox
+      GUARD_MAX_MEMORY: ${SANDBOX_MEMORY:-256m}
+      GUARD_MAX_CPUS: ${SANDBOX_CPUS:-0.5}
+      GUARD_MAX_PIDS: ${SANDBOX_PIDS:-128}
+      GUARD_MAX_FILE_SIZE: 10m
+      GUARD_MAX_TMPFS: 64m
+      GUARD_MAX_CONTAINERS: ${SANDBOX_MAX_CONCURRENT:-4}
+      GUARD_REQUIRED_RUNTIME: ${SANDBOX_RUNTIME:-}
+    volumes:
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    mem_limit: 128m
+    pids_limit: 64
+    networks: [sandbox-ctl]
+
+  # Runner: starts one locked-down container per command, through sandbox-guard.
+  # No Docker socket, no root, read-only filesystem, reachable only from the backend network.
   sandbox:
     build: ./sandbox
     restart: unless-stopped
     depends_on:
       sandbox-image:
         condition: service_completed_successfully
+      sandbox-guard:
+        condition: service_started
     environment:
+      DOCKER_HOST: tcp://sandbox-guard:2375
       SANDBOX_TOKEN: ${SANDBOX_TOKEN:?set SANDBOX_TOKEN in .env}
       SANDBOX_IMAGE: ace-sandbox:latest
       SANDBOX_MEMORY: ${SANDBOX_MEMORY:-256m}
@@ -49,9 +79,13 @@ services:
       SANDBOX_PIDS: ${SANDBOX_PIDS:-128}
       SANDBOX_MAX_CONCURRENT: ${SANDBOX_MAX_CONCURRENT:-4}
       SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-}
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    networks: [internal]
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=16m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    mem_limit: 256m
+    pids_limit: 128
+    networks: [internal, sandbox-ctl]
 
   backend:
     build: ./backend
@@ -81,8 +115,9 @@ services:
     restart: unless-stopped
     environment:
       BACKEND_URL: http://backend:8000
+    # Only this computer by default. To open the app to your local network, set APP_BIND=0.0.0.0.
     ports:
-      - "${APP_PORT:-3000}:3000"
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"
     depends_on:
       backend:
         condition: service_healthy
@@ -100,6 +135,9 @@ networks:
   default:
   # Postgres and the sandbox runner are not reachable from the frontend container.
   internal:
+    internal: true
+  # Runner <-> sandbox-guard only. Nothing else can reach the guard.
+  sandbox-ctl:
     internal: true
 
 volumes:
