@@ -92,6 +92,29 @@ jobs:
           else:
               raise SystemExit('privileged container was allowed')
           "
+      - name: Networks - the backend reaches the runner, the runner reaches neither the database nor the internet
+        run: |
+          docker compose up -d --build backend
+          docker compose exec -T backend python -c "import urllib.request; print(urllib.request.urlopen('http://sandbox:8100/health', timeout=10).read().decode())" | grep '"image_present":true'
+          docker compose exec -T sandbox python -c "
+          import socket
+          for host, port in (('postgres', 5432), ('backend', 5432), ('1.1.1.1', 443)):
+              try:
+                  socket.create_connection((host, port), 3)
+              except OSError as e:
+                  print(host, port, 'closed:', e)
+              else:
+                  raise SystemExit(f'{host}:{port} is reachable from the runner')
+          "
+          docker compose exec -T backend python -c "
+          import socket
+          try:
+              socket.create_connection(('sandbox-guard', 2375), 3)
+          except OSError as e:
+              print('guard closed to the backend:', e)
+          else:
+              raise SystemExit('the backend reaches the guard')
+          "
       - if: always()
         run: docker compose logs sandbox-guard sandbox || true
 
