@@ -91,6 +91,57 @@ jobs:
       - run: npm run lint
       - run: npm run build
 
+  # The assistant in a real browser, with a stand-in for LM Studio. Look at the screenshots in the artifact.
+  assistant-ui:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: editor
+          POSTGRES_PASSWORD: editor
+          POSTGRES_DB: editor
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U editor -d editor" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      JWT_SECRET: ci-secret-ci-secret-ci-secret-ci-secret
+      LMSTUDIO_BASE_URL: http://127.0.0.1:1234
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Backend and the stand-in server
+        run: |
+          pip install -q -r backend/requirements.txt
+          (cd backend && alembic upgrade head && nohup uvicorn app.main:app --port 8000 > /tmp/backend.log 2>&1 &)
+          nohup node ai-core/testkit/stand-in-server.mjs 1234 > /tmp/ai.log 2>&1 &
+      - name: Frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          cp -r public .next/standalone/ && cp -r .next/static .next/standalone/.next/
+          HOSTNAME=127.0.0.1 nohup node .next/standalone/server.js > /tmp/frontend.log 2>&1 &
+      - name: Look at it
+        working-directory: frontend
+        run: |
+          npm install --no-save playwright@1.66.1
+          npx playwright install --with-deps chromium
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/api/health >/dev/null && break; sleep 1; done
+          SHOTS=/tmp/shots node e2e/ai-panel.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: assistant-ui
+          path: |
+            /tmp/shots
+            /tmp/*.log
+
   sandbox:
     runs-on: ubuntu-latest
     steps:
