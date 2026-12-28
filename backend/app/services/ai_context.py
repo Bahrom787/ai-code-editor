@@ -4,8 +4,9 @@ from ..config import get_settings
 from ..models import File, Project
 from ..schemas import ChatIn
 from .paths import language_for
+from .secrets_filter import HIDDEN, is_sensitive_path, redact
 
-EDIT_FORMAT = """
+EDIT_FORMAT = f"""
 Когда предлагаешь изменить или создать файл, ОБЯЗАТЕЛЬНО выдавай ПОЛНОЕ новое содержимое файла
 в отдельном блоке кода, у которого в строке открытия указан путь:
 
@@ -18,7 +19,9 @@ EDIT_FORMAT = """
 - один блок = один файл, всегда целиком (без «...» и без пропусков), иначе изменения нельзя применить;
 - если в содержимом есть ``` — открывай и закрывай блок четырьмя обратными кавычками ````;
 - обычные примеры кода без path= пользователь применить не сможет — используй их только для иллюстраций;
-- перед блоками кратко объясни, что и почему меняешь.
+- перед блоками кратко объясни, что и почему меняешь;
+- метка «{HIDDEN}» значит, что значение скрыто от тебя; не выдавай целиком файлы с такой меткой,
+  иначе секрет в файле будет затёрт, а опиши нужное изменение словами.
 """.strip()
 
 MODE_INSTRUCTIONS = {
@@ -55,9 +58,14 @@ def build_messages(project: Project, files: list[File], data: ChatIn, history: l
     rest = sorted((p for p in by_path if p not in ordered), key=lambda p: len(by_path[p].content))
     included: list[str] = []
     blocks: list[str] = []
+    hidden: list[str] = []
     used = len(tree)
     for i, p in enumerate(ordered + rest):
-        content = by_path[p].content
+        if is_sensitive_path(p):
+            # .env, keys, credential stores: never sent, even when opened or picked by the user.
+            hidden.append(p)
+            continue
+        content = redact(by_path[p].content)
         explicit = i < len(ordered)
         if not explicit and (len(content) > 20_000 or used > budget * 0.6):
             continue
@@ -84,17 +92,23 @@ def build_messages(project: Project, files: list[File], data: ChatIn, history: l
     )
 
     context_parts = []
+    if hidden:
+        context_parts.append(
+            "Эти файлы могут содержать секреты, их содержимое не передаётся: " + ", ".join(hidden[:50])
+        )
     if blocks:
         context_parts.append("Содержимое файлов проекта (актуальная версия):\n\n" + "\n\n".join(blocks))
     if data.active_path:
         context_parts.append(f"Сейчас открыт файл: {data.active_path}")
     if data.selection:
-        context_parts.append(f"Выделенный фрагмент в {data.active_path or 'редакторе'}:\n```\n{data.selection}\n```")
+        context_parts.append(
+            f"Выделенный фрагмент в {data.active_path or 'редакторе'}:\n```\n{redact(data.selection)}\n```"
+        )
     if data.diagnostics:
-        diag = "\n".join(f"- {d.path}:{d.line} [{d.severity}] {d.message}" for d in data.diagnostics[:100])
+        diag = "\n".join(f"- {d.path}:{d.line} [{d.severity}] {redact(d.message)}" for d in data.diagnostics[:100])
         context_parts.append("Диагностика редактора:\n" + diag)
     if data.terminal_output:
-        context_parts.append("Последний вывод терминала:\n```\n" + data.terminal_output[-8000:] + "\n```")
+        context_parts.append("Последний вывод терминала:\n```\n" + redact(data.terminal_output[-8000:]) + "\n```")
 
     messages: list[dict] = [{"role": "system", "content": system}]
     if context_parts:
@@ -107,7 +121,7 @@ def build_messages(project: Project, files: list[File], data: ChatIn, history: l
         hist_budget -= len(m["content"])
         if hist_budget < 0:
             break
-        trimmed.insert(0, m)
+        trimmed.insert(0, {**m, "content": redact(m["content"])})
     messages.extend(trimmed)
-    messages.append({"role": "user", "content": data.message})
+    messages.append({"role": "user", "content": redact(data.message)})
     return messages, included
