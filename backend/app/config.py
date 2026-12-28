@@ -42,7 +42,15 @@ class Settings(BaseSettings):
     openrouter_site_url: str = "http://localhost:3000"
     ollama_base_url: str = "http://localhost:11434"
     ollama_enabled: bool = True
+    lmstudio_base_url: str = "http://localhost:1234"
+    lmstudio_enabled: bool = True
+    lmstudio_api_key: str = ""  # only when authentication is on in LM Studio
+    magnitude_base_url: str = "http://localhost:10100"
+    magnitude_enabled: bool = True
+    magnitude_api_key: str = ""  # only for Magnitude on another computer
     default_model: str = ""
+    backup_model: str = ""  # answers when the chosen model cannot; never moves a local request to the internet
+    ai_local_parallel: int = 0  # requests at once to a local server; 0: as many as it says, else one
     ai_max_context_chars: int = 120_000
     ai_request_timeout: float = 300.0
     ai_rate_limit_per_minute: int = 30

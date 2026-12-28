@@ -1,17 +1,31 @@
-"""Real calls to OpenRouter and Ollama. Keys never leave the server."""
+"""The models this server can use, through ai_core. Keys never leave the server.
+
+Model ids keep their form ("openrouter:vendor/model", "ollama:name"), so saved chats and settings
+go on working. The user always picks the model by hand; a request never moves from a model on this
+computer to the internet (see BACKUP_MODEL)."""
 
 import asyncio
-import json
 import time
 from collections.abc import AsyncIterator
+from contextlib import aclosing
+from dataclasses import asdict
 
 import httpx
 
+from ..ai_core import AiError, ChatRequest, Connection, Event, Gateway, Limits, Message, Params, message
+from ..ai_core import ModelInfo as Info
+from ..ai_core.gateway import Status
+from ..ai_core.httpx_transport import HttpxTransport
 from ..config import get_settings
 from ..schemas import ModelInfo
 
-OPENROUTER = "openrouter"
-OLLAMA = "ollama"
+OPENROUTER, OLLAMA, LMSTUDIO, MAGNITUDE = PROVIDERS = ("openrouter", "ollama", "lmstudio", "magnitude")
+LOCAL = (OLLAMA, LMSTUDIO, MAGNITUDE)
+_START_HINT = {
+    OLLAMA: "Запустите Ollama.",
+    LMSTUDIO: "Откройте LM Studio, вкладка Developer, и включите сервер.",
+    MAGNITUDE: "Запустите Magnitude.",
+}
 
 
 class ProviderError(Exception):
@@ -20,173 +34,163 @@ class ProviderError(Exception):
 
 def split_model_id(model_id: str) -> tuple[str, str]:
     provider, _, name = model_id.partition(":")
-    if provider not in (OPENROUTER, OLLAMA) or not name:
+    if provider not in PROVIDERS or not name:
         raise ProviderError("Неизвестная модель. Выберите модель из списка.")
     return provider, name
 
 
-# Clients are created per call through this factory so tests can inject a mock transport.
-_transport: httpx.AsyncBaseTransport | None = None
+_gateway = Gateway(HttpxTransport())
+_seen: dict[str, tuple[float, Status]] = {}  # what each server said about its models, and when
 
 
 def set_transport(transport: httpx.AsyncBaseTransport | None) -> None:
-    global _transport
-    _transport = transport
+    """For tests: another transport, and nothing remembered."""
+    global _gateway
+    _gateway = Gateway(HttpxTransport(transport=transport))
+    _seen.clear()
 
 
-def _client(timeout: float) -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0), transport=_transport)
-
-
-_or_cache: tuple[float, dict[str, int]] | None = None
-
-
-async def _openrouter_context_lengths() -> dict[str, int]:
-    """Context lengths from OpenRouter's public model list (cached for an hour, best effort)."""
-    global _or_cache
-    if _or_cache and time.monotonic() - _or_cache[0] < 3600:
-        return _or_cache[1]
+def _key(provider: str) -> str | None:
     s = get_settings()
-    try:
-        async with _client(8) as client:
-            r = await client.get(f"{s.openrouter_base_url}/models")
-            r.raise_for_status()
-            data = {m["id"]: int(m.get("context_length") or 0) for m in r.json().get("data", [])}
-    except (httpx.HTTPError, ValueError, KeyError):
-        data = {}
-    _or_cache = (time.monotonic(), data)
-    return data
+    return {OPENROUTER: s.openrouter_api_key, LMSTUDIO: s.lmstudio_api_key, MAGNITUDE: s.magnitude_api_key}.get(provider) or None
 
 
-async def ollama_models() -> tuple[list[ModelInfo], str | None]:
+def _enabled(provider: str) -> bool:
     s = get_settings()
-    if not s.ollama_enabled:
-        return [], "Ollama отключена в настройках сервера"
+    return {OPENROUTER: True, OLLAMA: s.ollama_enabled, LMSTUDIO: s.lmstudio_enabled, MAGNITUDE: s.magnitude_enabled}[provider]
+
+
+def _connection(provider: str, model: str = "") -> Connection:
+    s = get_settings()
+    url = {OPENROUTER: s.openrouter_base_url, OLLAMA: s.ollama_base_url, LMSTUDIO: s.lmstudio_base_url, MAGNITUDE: s.magnitude_base_url}[provider]
+    seconds = s.ai_request_timeout
     try:
-        async with _client(3) as client:
-            r = await client.get(f"{s.ollama_base_url}/api/tags")
-            r.raise_for_status()
-            models = r.json().get("models", [])
-    except (httpx.HTTPError, ValueError) as exc:
-        return [], f"Ollama недоступна по адресу {s.ollama_base_url} ({type(exc).__name__})"
-    return [
-        ModelInfo(id=f"{OLLAMA}:{m['name']}", provider=OLLAMA, name=m["name"], available=True)
-        for m in models
-        if "name" in m
-    ], None
+        return Connection(provider, url, model=model, first_token_seconds=seconds, idle_seconds=seconds, connect_seconds=3 if provider in LOCAL else 10)
+    except AiError as exc:
+        raise ProviderError(f"Неверный адрес {provider.upper()}_BASE_URL в настройках сервера: {exc.detail}") from exc
+
+
+async def _status(provider: str, max_age: float) -> Status:
+    seen = _seen.get(provider)
+    # A failure is not remembered for long: the server may be back.
+    if seen and time.monotonic() - seen[0] < (min(max_age, 30) if seen[1].error else max_age):
+        return seen[1]
+    status = await _gateway.check(_connection(provider), _key(provider))
+    _seen[provider] = (time.monotonic(), status)
+    return status
+
+
+async def _info(provider: str, name: str) -> Info | None:
+    """What is known about one model: its context above all."""
+    status = await _status(provider, 3600 if provider == OPENROUTER else 20)
+    return next((m for m in status.models if m.id == name), None)
+
+
+def _explain(error: AiError, provider: str, model: str = "") -> str:
+    conn = _connection(provider)
+    if error.code == "unauthorized":
+        name = f"{provider.upper()}_API_KEY"
+        return f"{conn.name} отклонил ключ. Проверьте {name} на сервере." if _key(provider) else f"{conn.name} не настроен: задайте {name} в .env сервера."
+    text = message(error, "ru", name=conn.name, model=model)
+    if error.code == "unreachable" and provider in LOCAL:
+        return f"{conn.name} не отвечает по адресу {conn.base_url}. {_START_HINT[provider]}"
+    return f"{text} {error.detail}" if error.code in ("bad-request", "server") and error.detail else text
+
+
+async def _local_models(provider: str) -> tuple[list[ModelInfo], dict]:
+    if not _enabled(provider):
+        return [], {"configured": False, "error": f"Отключено в настройках сервера ({provider.upper()}_ENABLED)"}
+    try:
+        status = await _status(provider, 0)
+    except ProviderError as exc:
+        return [], {"configured": False, "error": str(exc)}
+    if status.error:
+        return [], {"configured": False, "error": _explain(status.error, provider)}
+    models = [
+        ModelInfo(id=f"{provider}:{m.id}", provider=provider, name=m.name or m.id, available=True, context_length=m.window, loaded=m.loaded, local=True)
+        for m in status.models
+        if m.text is not False
+    ]
+    return models, {"configured": True, "error": None}
+
+
+async def _openrouter_models() -> tuple[list[ModelInfo], dict]:
+    has_key = bool(_key(OPENROUTER))
+    models = []
+    for name in get_settings().openrouter_models:
+        info = await _info(OPENROUTER, name) if has_key else None
+        models.append(ModelInfo(id=f"{OPENROUTER}:{name}", provider=OPENROUTER, name=name, available=has_key, context_length=info.window if info else None))
+    return models, {"configured": has_key, "error": None if has_key else "OPENROUTER_API_KEY не задан на сервере"}
 
 
 async def list_models() -> tuple[list[ModelInfo], dict[str, dict]]:
-    s = get_settings()
-    has_key = bool(s.openrouter_api_key)
-    lengths = await _openrouter_context_lengths() if has_key else {}
-    or_models = [
-        ModelInfo(
-            id=f"{OPENROUTER}:{m}",
-            provider=OPENROUTER,
-            name=m,
-            available=has_key,
-            context_length=lengths.get(m) or None,
-        )
-        for m in s.openrouter_models
-    ]
-    ol_models, ol_error = await ollama_models()
-    providers = {
-        OPENROUTER: {"configured": has_key, "error": None if has_key else "OPENROUTER_API_KEY не задан на сервере"},
-        OLLAMA: {"configured": ol_error is None, "error": ol_error},
-    }
-    return or_models + ol_models, providers
+    found = await asyncio.gather(_openrouter_models(), *(_local_models(p) for p in LOCAL))
+    return [m for models, _ in found for m in models], {p: state for p, (_, state) in zip(PROVIDERS, found, strict=True)}
 
 
-def _openrouter_error(status: int, body: str) -> str:
-    try:
-        msg = json.loads(body).get("error", {}).get("message") or body
-    except (ValueError, AttributeError):
-        msg = body
-    hints = {
-        401: "OpenRouter отклонил ключ (401). Проверьте OPENROUTER_API_KEY.",
-        402: "На балансе OpenRouter недостаточно кредитов (402).",
-        429: "OpenRouter ограничил частоту запросов (429). Попробуйте позже.",
-    }
-    return hints.get(status, f"OpenRouter вернул ошибку {status}: {str(msg)[:300]}")
+async def context_chars(model_id: str) -> int:
+    """How much of a project fits: the configured ceiling, or less for a model with a small context.
 
-
-async def _stream_openrouter(model: str, messages: list[dict], temperature: float) -> AsyncIterator[str]:
-    s = get_settings()
-    if not s.openrouter_api_key:
-        raise ProviderError("OpenRouter не настроен: задайте OPENROUTER_API_KEY в .env сервера.")
-    headers = {
-        "Authorization": f"Bearer {s.openrouter_api_key}",
-        "HTTP-Referer": s.openrouter_site_url,
-        "X-Title": s.app_name,
-    }
-    payload = {"model": model, "messages": messages, "stream": True, "temperature": temperature}
-    async with _client(s.ai_request_timeout) as client:
-        async with client.stream("POST", f"{s.openrouter_base_url}/chat/completions", json=payload, headers=headers) as r:
-            if r.status_code >= 400:
-                body = (await r.aread()).decode(errors="replace")
-                raise ProviderError(_openrouter_error(r.status_code, body))
-            async for line in r.aiter_lines():
-                if not line or line.startswith(":"):
-                    continue  # keep-alive comments
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    return
-                try:
-                    chunk = json.loads(data)
-                except ValueError:
-                    continue
-                if "error" in chunk:
-                    err = chunk["error"]
-                    raise ProviderError(f"Ошибка модели: {err.get('message', err) if isinstance(err, dict) else err}")
-                for choice in chunk.get("choices", []):
-                    delta = (choice.get("delta") or {}).get("content")
-                    if delta:
-                        yield delta
-
-
-async def _stream_ollama(model: str, messages: list[dict], temperature: float) -> AsyncIterator[str]:
-    s = get_settings()
-    payload = {"model": model, "messages": messages, "stream": True, "options": {"temperature": temperature}}
-    try:
-        async with _client(s.ai_request_timeout) as client:
-            async with client.stream("POST", f"{s.ollama_base_url}/api/chat", json=payload) as r:
-                if r.status_code >= 400:
-                    body = (await r.aread()).decode(errors="replace")
-                    try:
-                        body = json.loads(body).get("error", body)
-                    except ValueError:
-                        pass
-                    raise ProviderError(f"Ollama вернула ошибку {r.status_code}: {str(body)[:300]}")
-                async for line in r.aiter_lines():
-                    if not line.strip():
-                        continue
-                    try:
-                        chunk = json.loads(line)
-                    except ValueError:
-                        continue
-                    if chunk.get("error"):
-                        raise ProviderError(f"Ollama: {chunk['error']}")
-                    text = (chunk.get("message") or {}).get("content")
-                    if text:
-                        yield text
-                    if chunk.get("done"):
-                        return
-    except httpx.ConnectError as exc:
-        raise ProviderError(f"Не удалось подключиться к Ollama ({s.ollama_base_url}). Она запущена?") from exc
-
-
-async def stream_chat(model_id: str, messages: list[dict], temperature: float = 0.2) -> AsyncIterator[str]:
+    Code takes about 0.3 tokens per character and Russian text about 0.42, so 1.6 characters per token
+    of context fill half to two thirds of it. The rest is for the conversation and the answer."""
+    ceiling = get_settings().ai_max_context_chars
     provider, name = split_model_id(model_id)
-    gen = _stream_openrouter if provider == OPENROUTER else _stream_ollama
+    info = await _info(provider, name)
+    window = (info.window if info else None) or (8192 if provider in LOCAL else None)
+    return min(ceiling, int(window * 1.6)) if window else ceiling
+
+
+async def _request(model_id: str, messages: list[dict], temperature: float) -> ChatRequest:
+    provider, name = split_model_id(model_id)
+    if not _enabled(provider):
+        raise ProviderError(f"{_connection(provider).name}: отключено в настройках сервера.")
+    s = get_settings()
+    return ChatRequest(
+        _connection(provider, name),
+        [Message(**m) for m in messages],
+        key=_key(provider),
+        params=Params(temperature=temperature),
+        info=await _info(provider, name),
+        consent=True,  # the user picked this model from the list, where services on the internet are marked
+        limits=Limits(parallel=None if provider == OPENROUTER else s.ai_local_parallel or None),
+        code=True,
+        headers={"http-referer": s.openrouter_site_url, "x-title": s.app_name} if provider == OPENROUTER else {},
+    )
+
+
+def _notice(data: dict) -> str | None:
+    match data["kind"]:
+        case "context-shortened":
+            return "Часть старых сообщений или файлов не поместилась в контекст модели. История чата сохранена целиком."
+        case "secrets-removed":
+            return f"Перед отправкой скрыты значения, похожие на ключи и пароли: {sum(data['found'].values())}."
+        case "fallback":
+            return "Выбранная модель не ответила, отвечает запасная модель."
+        case "retry":
+            return "Сервер модели не ответил с первого раза, повторяю запрос."
+    return None
+
+
+async def stream_chat(model_id: str, messages: list[dict], temperature: float = 0.2) -> AsyncIterator[Event | str]:
+    """Pieces of the answer, notes for the user as `str`, and `done` with the figures."""
+    provider, name = split_model_id(model_id)
+    request = await _request(model_id, messages, temperature)
+    if backup := get_settings().backup_model:
+        # ai_core refuses a backup that is farther from the user's computer than the chosen model.
+        request.backup = await _request(backup, messages, temperature)
     try:
-        async for piece in gen(name, messages, temperature):
-            yield piece
-    except httpx.TimeoutException as exc:
-        raise ProviderError("Модель слишком долго не отвечает (таймаут).") from exc
-    except httpx.HTTPError as exc:
-        raise ProviderError(f"Сетевая ошибка при обращении к модели: {type(exc).__name__}") from exc
-    except asyncio.CancelledError:
-        raise
+        async with aclosing(_gateway.stream(request)) as events:
+            async for event in events:
+                if event.kind != "notice":
+                    yield event
+                elif text := _notice(event.data):
+                    yield text
+    except AiError as exc:
+        raise ProviderError(_explain(exc, provider, name)) from exc
+
+
+def figures(event: Event) -> dict:
+    """The numbers of an answer that are worth showing and keeping."""
+    stats = asdict(event.stats)
+    names = ("ttft_ms", "total_ms", "queued_ms", "input_tokens", "output_tokens", "tokens_counted", "tokens_per_second", "server_tokens_per_second", "context_window", "context_used", "finish")
+    return {k: stats[k] for k in names if stats[k] is not None}

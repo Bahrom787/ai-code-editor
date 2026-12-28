@@ -41,10 +41,12 @@ def _fence(content: str) -> str:
     return "````" if "```" in content else "```"
 
 
-def build_messages(project: Project, files: list[File], data: ChatIn, history: list[dict]) -> tuple[list[dict], list[str]]:
-    """Returns chat messages for the model and the list of file paths included as context."""
-    s = get_settings()
-    budget = s.ai_max_context_chars
+def build_messages(
+    project: Project, files: list[File], data: ChatIn, history: list[dict], max_chars: int | None = None
+) -> tuple[list[dict], list[str]]:
+    """Returns chat messages for the model and the list of file paths included as context.
+    `max_chars` is the room for project files; a model with a small context gets less."""
+    budget = max_chars or get_settings().ai_max_context_chars
     by_path = {f.path: f for f in files if not f.is_dir}
 
     tree_lines = [("📁 " if f.is_dir else "") + f.path for f in files][:800]
@@ -112,8 +114,8 @@ def build_messages(project: Project, files: list[File], data: ChatIn, history: l
 
     messages: list[dict] = [{"role": "system", "content": system}]
     if context_parts:
-        messages.append({"role": "user", "content": "Контекст проекта:\n\n" + "\n\n".join(context_parts)})
-        messages.append({"role": "assistant", "content": "Контекст получил. Чем помочь?"})
+        messages.append({"role": "user", "content": "Контекст проекта:\n\n" + "\n\n".join(context_parts), "pinned": True, "shrinkable": True})
+        messages.append({"role": "assistant", "content": "Контекст получил. Чем помочь?", "pinned": True})
     # Recent history (without previous context dumps), trimmed to keep within budget.
     hist_budget = 30_000
     trimmed: list[dict] = []

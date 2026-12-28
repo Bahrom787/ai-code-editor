@@ -71,6 +71,7 @@ class ChatRequest:
     backup: "ChatRequest | None" = None
     allowed: set[str] = field(default_factory=set)  # internet connections a failure may move to
     stream: bool = True
+    headers: dict[str, str] = field(default_factory=dict)  # the application's name for the provider, never a key
 
 
 @dataclass
@@ -235,6 +236,7 @@ class Gateway:
         messages, params, tokens, notices = self._prepare(r)
         http = build_chat(conn, r.key, messages, model=model, params=params, tools=r.tools, schema=r.schema, json_mode=r.json_mode,
                           stream=r.stream, info=r.info)
+        http.headers = {**r.headers, **http.headers}
         price = r.price or (Price(r.info.price_in, r.info.price_out) if r.info and r.info.price_in is not None and r.info.price_out is not None else None)
         held = await self.keeper.reserve(r.limits, subject=r.subject, provider=conn.id, paid=conn.paid, input_tokens=tokens,
                                          output_tokens=params.max_tokens or 2048, price=price)

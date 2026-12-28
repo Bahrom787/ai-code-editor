@@ -1,6 +1,7 @@
 import json
 import logging
 import uuid
+from contextlib import aclosing
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -14,7 +15,7 @@ from ..models import ChatMessage, ChatSession, Project, User
 from ..schemas import ChatIn, ChatMessageOut, ChatSessionOut, ModelsOut
 from ..security import get_current_user, get_owned_project, rate_limiter
 from ..services.ai_context import build_messages
-from ..services.ai_providers import ProviderError, list_models, split_model_id, stream_chat
+from ..services.ai_providers import ProviderError, context_chars, figures, list_models, split_model_id, stream_chat
 from ..services.files import list_files
 
 log = logging.getLogger(__name__)
@@ -75,9 +76,10 @@ async def chat(
 ):
     try:
         split_model_id(data.model)
+        rate_limiter.check(f"ai:{user.id}", get_settings().ai_rate_limit_per_minute)
+        room = await context_chars(data.model)
     except ProviderError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
-    rate_limiter.check(f"ai:{user.id}", get_settings().ai_rate_limit_per_minute)
 
     if data.session_id:
         session = await _owned_session(db, project, data.session_id)
@@ -92,7 +94,7 @@ async def chat(
     )
     history = [{"role": m.role, "content": m.content} for m in history_rows if m.content]
     files = await list_files(db, project.id)
-    messages, included = build_messages(project, files, data, history)
+    messages, included = build_messages(project, files, data, history, room)
 
     user_msg = ChatMessage(
         session_id=session.id,
@@ -108,11 +110,24 @@ async def chat(
     async def events():
         yield _sse("session", {"session_id": str(session_id), "context_files": included})
         parts: list[str] = []
+        notices: list[str] = []
+        stats: dict = {}
+        thinking = False
         error: str | None = None
         try:
-            async for piece in stream_chat(data.model, messages, data.temperature):
-                parts.append(piece)
-                yield _sse("delta", {"text": piece})
+            async with aclosing(stream_chat(data.model, messages, data.temperature)) as answer:
+                async for event in answer:
+                    if isinstance(event, str):
+                        notices.append(event)
+                        yield _sse("notice", {"text": event})
+                    elif event.kind == "text":
+                        parts.append(event.text)
+                        yield _sse("delta", {"text": event.text})
+                    elif event.kind == "reasoning" and not thinking:
+                        thinking = True
+                        yield _sse("thinking", {})
+                    elif event.kind == "done":
+                        stats = figures(event)
         except ProviderError as exc:
             error = str(exc)
         except Exception:  # noqa: BLE001 - never leak internals to the client
@@ -127,7 +142,7 @@ async def chat(
                     role="assistant",
                     content=content,
                     model=data.model,
-                    meta={"error": error, "context_files": included},
+                    meta={"error": error, "context_files": included, "notices": notices, "stats": stats},
                 )
                 s2.add(msg)
                 await s2.commit()
@@ -135,7 +150,7 @@ async def chat(
         if error:
             yield _sse("error", {"message": error, "message_id": message_id})
         else:
-            yield _sse("done", {"message_id": message_id})
+            yield _sse("done", {"message_id": message_id, "stats": stats})
 
     return StreamingResponse(
         events(),

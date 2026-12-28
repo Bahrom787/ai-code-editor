@@ -183,6 +183,12 @@ def test_consent_key_and_secrets(gateway, server):
     assert "0123456789abcdef" not in json.dumps(log(server)["log"][-1]["body"])
 
 
+def test_own_headers_do_not_replace_the_key(gateway, server):
+    asyncio.run(gateway.complete(ask(server, headers={"x-title": "Editor", "authorization": "Bearer other"})))
+    sent = log(server)["log"][-1]["headers"]
+    assert sent["x-title"] == "Editor" and sent["authorization"] == "Bearer k"
+
+
 def test_context_is_fitted_and_said(gateway, server):
     messages = []
     for i in range(30):

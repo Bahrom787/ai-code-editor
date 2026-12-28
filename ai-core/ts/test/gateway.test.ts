@@ -133,6 +133,12 @@ test('consent, key and secrets', async () => {
   assert.ok(!JSON.stringify((await log()).log.at(-1).body).includes('0123456789abcdef'))
 })
 
+test('own headers do not replace the key', async () => {
+  await gateway.complete(ask('ok', { headers: { 'x-title': 'Editor', authorization: 'Bearer other' } }))
+  const { headers } = (await log()).log.at(-1)
+  assert.deepEqual([headers['x-title'], headers.authorization], ['Editor', 'Bearer k'])
+})
+
 test('the context is fitted, and said', async () => {
   const messages: ai.Message[] = []
   for (let i = 0; i < 30; i++) messages.push({ role: 'user', content: `вопрос ${i} ${'а'.repeat(600)}` }, { role: 'assistant', content: 'ответ' })

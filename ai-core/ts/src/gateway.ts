@@ -55,6 +55,8 @@ export interface ChatRequest {
   /** Internet connections a failure may move to. */
   allowed?: readonly string[]
   stream?: boolean
+  /** The application's name for the provider (OpenRouter's HTTP-Referer), never a key. */
+  headers?: Record<string, string>
   /** Stops the request, also while it waits. */
   signal?: AbortSignal
 }
@@ -302,6 +304,7 @@ export class Gateway {
       model, params, stream: r.stream ?? true,
       ...(r.tools ? { tools: r.tools } : {}), ...(r.schema ? { schema: r.schema } : {}), ...(r.json_mode ? { json_mode: true } : {}), ...(r.info ? { info: r.info } : {}),
     })
+    http.headers = { ...r.headers, ...http.headers }
     const listed = r.info?.price_in !== undefined && r.info.price_out !== undefined ? { input: r.info.price_in, output: r.info.price_out } : undefined
     const price = r.price ?? listed
     const held = await this.keeper.reserve(limits, {

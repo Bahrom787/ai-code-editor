@@ -96,6 +96,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://editor:${POSTGRES_PASSWORD}@postgres:5432/editor
       SANDBOX_URL: http://sandbox:8100
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      LMSTUDIO_BASE_URL: ${LMSTUDIO_BASE_URL:-http://host.docker.internal:1234}
+      MAGNITUDE_BASE_URL: ${MAGNITUDE_BASE_URL:-http://host.docker.internal:10100}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

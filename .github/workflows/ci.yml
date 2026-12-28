@@ -9,6 +9,49 @@ permissions:
   contents: read
 
 jobs:
+  # The shared AI library: one contract, two languages, the same cases for both.
+  ai-core:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: ai-core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest==9.2.0 httpx==0.28.1
+      - name: The TypeScript copy of the contract is up to date
+        run: node tools/generate.mjs --check
+      - run: npx --yes -p typescript@6.0.3 tsc -p ts
+      - run: node --test ts/test/*.test.ts
+      - run: python -m pytest -q
+        working-directory: ai-core/python
+      - name: The copy in the backend is up to date
+        run: node tools/sync.mjs python ../backend/app/ai_core --check
+      - name: The check script refuses to take the test server for a model
+        run: |
+          node testkit/stand-in-server.mjs 4567 & sleep 2
+          code=0; node tools/check-ai.mjs --server lmstudio --url http://127.0.0.1:4567 || code=$?
+          test "$code" = 3
+          node tools/check-ai.mjs --server lmstudio --url http://127.0.0.1:4567 --allow-stand-in --out reports
+          grep -q "ЭТО ТЕСТОВЫЙ СЕРВЕР" reports/*.md
+      - name: The double-click file starts
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call check-ai.cmd --list
+          if %errorlevel% neq 1 exit /b 1
+          exit /b 0
+
   backend:
     runs-on: ubuntu-latest
     services:

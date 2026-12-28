@@ -4,7 +4,7 @@ The contract (providers, error codes, secret patterns, routing rules) is data in
 shared with the TypeScript version; both pass the same conformance cases. No dependencies: the
 HTTP client is passed in (`httpx_transport` adapts httpx, which every Python backend already uses).
 
-Do not edit a vendored copy inside an application: change `ai-core/` and run `tools/sync.py`.
+Do not edit a vendored copy inside an application: change `ai-core/` and run `tools/sync.mjs`.
 """
 
 from .context import FitResult, estimate_messages, estimate_tokens, fit_context, limit_text
