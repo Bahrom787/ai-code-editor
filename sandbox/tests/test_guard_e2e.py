@@ -147,3 +147,21 @@ def test_one_request_per_connection(guard_url):
         data += chunk
     s.close()
     assert data.count(b"HTTP/1.1") == 1 and b"OK" in data
+
+
+@pytest.mark.parametrize("end", [b"\n\n", b"\n\r\n"])
+def test_request_hidden_in_a_header_never_reaches_docker(guard_url, end):
+    """Docker ends a header line at a bare LF. Before the check in _parse_head this returned the
+    host's container list: a second request that the guard had seen only as a header value."""
+    import socket
+
+    port = int(guard_url[0].rsplit(":", 1)[1])
+    s = socket.create_connection(("127.0.0.1", port))
+    s.sendall(b"GET /_ping HTTP/1.1\r\nHost: x\r\nX: a" + end + b"GET /containers/json?all=1 HTTP/1.1\nHost: x\n\r\n\r\n")
+    data = b""
+    s.settimeout(5)
+    while chunk := s.recv(65536):
+        data += chunk
+    s.close()
+    assert data.startswith(b"HTTP/1.1 4") or data.count(b"HTTP/1.1 200") == 1
+    assert b"[" not in data.partition(b"\r\n\r\n")[2]

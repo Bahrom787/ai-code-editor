@@ -237,6 +237,34 @@ def test_other_calls_are_refused(policy, method, target):
         policy.route(method, target)
 
 
+@pytest.mark.parametrize(
+    "head",
+    [
+        "GET /_ping HTTP/1.1\r\nHost: d\r\nX: a\n\nGET /containers/json HTTP/1.1\nHost: d",  # LF inside a header
+        "GET /_ping HTTP/1.1\nX: a\r\nHost: d",  # LF inside the request line
+        "GET /_ping HTTP/1.1\r\nHost: d\rX: a",
+        "GET /_ping HTTP/1.1\r\nHost: d\x00",
+        "GET /_ping  HTTP/1.1\r\nHost: d",
+        "GET /_ping HTTP/1.0\r\nHost: d",
+        "GET http://d/_ping HTTP/1.1\r\nHost: d",
+        "GET /_ping HTTP/1.1\r\nHost : d",
+        "GET /_ping HTTP/1.1\r\nHost: d\r\n folded: x",
+        "GET /_ping HTTP/1.1\r\nno colon",
+    ],
+)
+def test_ambiguous_heads_are_refused(head):
+    """Anything that Docker's HTTP parser could split differently than the guard does."""
+    with pytest.raises(Denied):
+        guard._parse_head(head.encode("latin-1"))
+
+
+def test_plain_head_is_read():
+    head = f"POST /v1.43/containers/{CID}/start HTTP/1.1\r\nHost: d:2375\r\nContent-Length: 0\r\nAccept: */*"
+    method, target, version, headers = guard._parse_head(head.encode())
+    assert (method, target, version) == ("POST", f"/v1.43/containers/{CID}/start", "HTTP/1.1")
+    assert headers == [("Host", "d:2375"), ("Content-Length", "0"), ("Accept", "*/*")]
+
+
 def test_tracking():
     p = Policy(image=IMAGE, label=LABEL)
     p.created("container-create", 201, json.dumps({"Id": CID, "Warnings": []}).encode())

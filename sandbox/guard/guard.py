@@ -20,7 +20,11 @@ the shape the runner sends them:
   * at most GUARD_MAX_CONTAINERS sandbox containers exist at a time.
 
 Each client connection carries exactly one request (the guard adds ``Connection: close``),
-so a second request can never ride a connection after the first one was checked.
+so a second request can never ride a connection after the first one was checked. The head
+is not relayed as received: the guard refuses control characters in it (Docker ends a line at
+a bare LF, so a header value with one could smuggle a second request) and writes a new head
+from the checked request line and a short allowlist of headers. After the request, nothing
+the client sends reaches Docker.
 
 Standard library only: nothing else runs next to the socket.
 """
@@ -44,6 +48,12 @@ _VERSION = re.compile(r"^/v\d+\.\d+(?=/)")
 _ID = re.compile(r"^[0-9a-f]{64}$")
 _VOLUME = re.compile(r"^[0-9a-f]{64}$")
 _SIZE = re.compile(r"^(\d+)([kmg]?)$")
+_METHOD = re.compile(r"^[A-Z]{1,16}$")
+_TARGET = re.compile(r"^/[\x21-\x7e]*$")
+_HEADER = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+# All that docker-py sends and Docker needs. Expect, Upgrade, HTTP2-Settings, ... are dropped.
+_FORWARDED = ("host", "user-agent", "accept", "content-type", "content-length")
 _UNITS = {"": 1, "k": 1024, "m": 1024**2, "g": 1024**3}
 
 UID = "65534:65534"
@@ -335,16 +345,24 @@ def loads(body: bytes):
 
 
 def _parse_head(raw: bytes) -> tuple[str, str, str, list[tuple[str, str]]]:
+    """Split a request head, refusing anything Docker could read differently than this guard."""
     lines = raw.decode("latin-1").split("\r\n")
-    method, target, version = lines[0].split(" ", 2)
+    # Docker (Go) also ends a line at a bare LF. Without this check "X: a\n\nPOST /..." is one
+    # header here and a second, unchecked request there.
+    if any(_CONTROL.search(line) for line in lines):
+        raise Denied("control characters in the request head")
+    parts = lines[0].split(" ")
+    if len(parts) != 3:
+        raise Denied("malformed request line")
+    method, target, version = parts
+    if not _METHOD.match(method) or not _TARGET.match(target) or version != "HTTP/1.1":
+        raise Denied("malformed request line")
     headers = []
     for line in lines[1:]:
-        if not line:
-            continue
-        if ":" not in line or line[0] in " \t":
+        name, colon, value = line.partition(":")
+        if not colon or not _HEADER.match(name):
             raise Denied("malformed header")
-        k, v = line.split(":", 1)
-        headers.append((k.strip(), v.strip()))
+        headers.append((name, value.strip()))
     return method, target, version, headers
 
 
@@ -436,7 +454,7 @@ class Guard:
             writer.write(_deny("unreadable request"))
             return
 
-        kept = [(k, v) for k, v in headers if k.lower() not in ("connection", "keep-alive", "proxy-connection")]
+        kept = [(k, v) for k, v in headers if k.lower() in _FORWARDED]
         if action == "attach":
             kept += [("Connection", "Upgrade"), ("Upgrade", "tcp")]
         else:
@@ -470,10 +488,8 @@ class Guard:
             writer.write(first)
             await writer.drain()
             tasks = [asyncio.create_task(_pipe(up_reader, writer))]
-            if action == "attach":
-                tasks.append(asyncio.create_task(_pipe(reader, up_writer)))
-            else:
-                tasks.append(asyncio.create_task(_drain_until_eof(reader)))
+            # Also for attach: the runner only reads output, so its bytes never go to Docker.
+            tasks.append(asyncio.create_task(_drain_until_eof(reader)))
             _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for t in pending:
                 t.cancel()
