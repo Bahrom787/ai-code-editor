@@ -214,9 +214,9 @@ def test_process_limit_ends_the_gvisor_sandbox(runner):
 
 def test_disk_limit(runner):
     """The workspace has a size: many files, each under the per-file limit, cannot fill the host disk."""
-    end, out = run(runner, "for i in 1 2 3 4 5 6 7 8; do head -c 8000000 /dev/zero > f$i || echo full; done; du -sk . | cut -f1")
+    end, out = run(runner, "for i in 1 2 3 4 5 6 7 8; do head -c 8000000 /dev/zero > f$i || echo full; done; echo used=$(du -sk . | cut -f1)=")
     assert "full" in out, (end, out)
-    assert int(out.split()[-1]) <= 33 * 1024, out
+    assert 0 < int(out.split("used=")[1].split("=")[0]) <= 33 * 1024, out
 
 
 def test_timeout_and_output_limit(runner):
