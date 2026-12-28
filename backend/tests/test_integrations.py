@@ -48,7 +48,7 @@ def ai_mock():
                 if state["mode"] == "overflow":
                     return httpx.Response(400, json={"error": "The prompt is longer than the context length"})
                 lines = ['data: {"choices":[{"delta":{"reasoning_content":"думаю"}}]}', 'data: {"choices":[{"delta":{"content":"локально"},"finish_reason":"stop"}]}',
-                         'data: {"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":7}}', "data: [DONE]"]
+                         f'data: {{"choices":[],"usage":{{"prompt_tokens":{len(request.content.decode()) // 3},"completion_tokens":7}}}}', "data: [DONE]"]
                 return httpx.Response(200, text="\n\n".join(lines) + "\n\n", headers={"content-type": "text/event-stream"})
         if ":10100/" in url:
             raise httpx.ConnectError("connection refused")  # Magnitude is not running

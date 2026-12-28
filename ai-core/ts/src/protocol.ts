@@ -336,6 +336,10 @@ export function applyShow(model: ModelInfo, data: unknown): ModelInfo {
 }
 
 // ---------- answers ----------
+/** All tokens read. Anthropic counts those that went through its cache separately. */
+const anthropicInput = (usage: Json): number =>
+  ['input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'].reduce((sum, name) => sum + (num(usage[name]) ?? 0), 0)
+
 interface Slot {
   id: string
   name: string
@@ -478,14 +482,14 @@ export class StreamReader {
         // a whole answer
         list(chunk['content']).forEach((block, n) => events.push(...this.anthropic({ type: 'content_block_start', index: n, content_block: block })))
         const usage = asObject(chunk['usage'])
-        this.use({ input: usage['input_tokens'], output: usage['output_tokens'], cached: usage['cache_read_input_tokens'] })
+        this.use({ input: anthropicInput(usage), output: usage['output_tokens'], cached: usage['cache_read_input_tokens'] })
         this.finish_reason = text(chunk['stop_reason']) ?? null
         this.finished = true
         break
       }
       case 'message_start': {
         const usage = asObject(asObject(chunk['message'])['usage'])
-        this.use({ input: usage['input_tokens'], cached: usage['cache_read_input_tokens'] })
+        this.use({ input: anthropicInput(usage), cached: usage['cache_read_input_tokens'] })
         break
       }
       case 'content_block_start': {

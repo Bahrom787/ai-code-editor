@@ -75,7 +75,8 @@ def fit_context(
 
     `exact` is the server's count of these messages; `ratio` is exact/estimated from an earlier request."""
     accuracy = "exact" if exact is not None else "calibrated" if ratio else "estimate"
-    scale = max(0.5, min(2.0, exact / max(1, estimate_messages(messages, tools)) if exact is not None else ratio or 1.0))
+    # The estimate is a little high, never double: a server that reports far fewer tokens left some out.
+    scale = max(0.7, min(2.0, ratio or 1.0)) if exact is None else exact / max(1, estimate_messages(messages, tools))
 
     def size(items: list[Message]) -> int:
         return round(estimate_messages(items, tools) * scale)

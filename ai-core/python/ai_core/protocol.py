@@ -383,6 +383,11 @@ def apply_show(model: ModelInfo, data: object) -> ModelInfo:
 
 
 # ---------- answers ----------
+def _anthropic_input(usage: dict) -> int:
+    """All tokens read. Anthropic counts those that went through its cache separately."""
+    return sum(_num(usage.get(name)) or 0 for name in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+
+
 class StreamReader:
     """Feeds on the bytes of an answer and gives events. Works for streamed and whole answers."""
 
@@ -497,11 +502,11 @@ class StreamReader:
             for n, block in enumerate(chunk.get("content") or []):
                 events += self._anthropic({"type": "content_block_start", "index": n, "content_block": block})
             usage = _dict(chunk.get("usage"))
-            self._use(input=usage.get("input_tokens"), output=usage.get("output_tokens"), cached=usage.get("cache_read_input_tokens"))
+            self._use(input=_anthropic_input(usage), output=usage.get("output_tokens"), cached=usage.get("cache_read_input_tokens"))
             self.finish_reason, self.finished = chunk.get("stop_reason"), True
         elif kind == "message_start":
             usage = _dict(_dict(chunk.get("message")).get("usage"))
-            self._use(input=usage.get("input_tokens"), cached=usage.get("cache_read_input_tokens"))
+            self._use(input=_anthropic_input(usage), cached=usage.get("cache_read_input_tokens"))
         elif kind == "content_block_start":
             block = _dict(chunk.get("content_block"))
             if block.get("type") == "tool_use":

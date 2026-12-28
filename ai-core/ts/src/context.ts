@@ -69,8 +69,8 @@ export function fitContext(
   { reserve = 0, tools = [], exact, ratio }: { reserve?: number; tools?: readonly ToolSpec[]; exact?: number; ratio?: number } = {},
 ): FitResult {
   const accuracy = exact !== undefined ? 'exact' : ratio ? 'calibrated' : 'estimate'
-  const raw = exact !== undefined ? exact / Math.max(1, estimateMessages(messages, tools)) : (ratio ?? 1)
-  const scale = Math.min(2, Math.max(0.5, raw))
+  // The estimate is a little high, never double: a server that reports far fewer tokens left some out.
+  const scale = exact === undefined ? Math.min(2, Math.max(0.7, ratio ?? 1)) : exact / Math.max(1, estimateMessages(messages, tools))
   const size = (items: readonly Message[]) => Math.round(estimateMessages(items, tools) * scale)
   if (!window || size(messages) + reserve <= window) return { messages: [...messages], tokens: size(messages), accuracy, dropped: 0, shortened: 0 }
   const budget = window - reserve

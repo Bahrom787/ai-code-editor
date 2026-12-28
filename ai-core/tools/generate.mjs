@@ -7,7 +7,8 @@ const names = ['providers', 'messages', 'classify', 'secrets', 'routing']
 const text = `// Generated from contract/*.json by tools/generate.mjs. Do not edit.\n/* eslint-disable */\n${names.map(n => `export const ${n} = ${read(n)} as const`).join('\n\n')}\n`
 const target = new URL('ts/src/contract.ts', root)
 if (process.argv.includes('--check')) {
-  if (readFileSync(target, 'utf8') !== text) {
+  // Git on Windows may have turned line ends into CRLF.
+  if (readFileSync(target, 'utf8').replaceAll('\r\n', '\n') !== text) {
     console.error('ts/src/contract.ts is out of date: run node ai-core/tools/generate.mjs')
     process.exit(1)
   }
