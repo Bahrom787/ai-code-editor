@@ -65,10 +65,10 @@ ai-core/
 | 2 | LIFEOS | Python | слияние PR №10 и №11, минуты GitHub с 1 января |
 | 3 | Aether (PROJECT-DARK) | TypeScript | ручной тест беты на Windows; отдельная ветка, черновик релиза не меняется |
 | 4 | 2027go | TypeScript | стабильная 1.0.0 |
-| 5 | AI IELTS | Python | |
-| 6 | itLearn | Python | |
+| 5 | AI IELTS | Python | сделано, [PR №2](https://github.com/Bahrom787/ai-IELTS/pull/2) |
+| 6 | itLearn | Python | сделано, [PR №4](https://github.com/Bahrom787/itlearn/pull/4); сливать после PR №2 того же репозитория |
 | 7 | Selfdev | Python | ИИ там не было: решить, нужен ли |
-| 8 | UpgradeMyself | TypeScript | |
+| 8 | UpgradeMyself | TypeScript | сделано, [PR №15](https://github.com/Bahrom787/upgrademyself/pull/15) |
 | 9 | AI Finance | Python | PR №1; моделям идут только обобщённые суммы |
 | 10 | TEXTIME | JavaScript | PR №2 с чатом |
 
