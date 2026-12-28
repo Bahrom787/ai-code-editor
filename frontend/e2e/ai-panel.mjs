@@ -48,7 +48,7 @@ try {
   await picker.click();
   await menu.getByRole("menuitem", { name: /Stand-in down-once/ }).click();
   await ask("Ещё раз");
-  await page.getByText("повторяю запрос", { exact: false }).waitFor();
+  await page.getByText("отправлен повторно", { exact: false }).waitFor();
   await page.getByText("Это ответ тестового сервера, не модели.").nth(1).waitFor();
   await page.waitForTimeout(400);
   await shot("3-failures");

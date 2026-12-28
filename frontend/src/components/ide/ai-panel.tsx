@@ -102,7 +102,7 @@ function ModelPicker({ value, onChange, models, reload }: { value: string | null
                     />
                   )}
                   <span className="flex-1 truncate">{m.name}</span>
-                  {m.context_length && <span className="text-[10px] text-faint">{Math.round(m.context_length / 1000)}k</span>}
+                  {m.context_length && <span className="text-[10px] text-faint">{m.loaded === false && "до "}{Math.round(m.context_length / 1000)}k</span>}
                   {m.id === value && <Check />}
                 </DropdownMenuItem>
               ))}
@@ -253,7 +253,7 @@ function Figures({ stats }: { stats?: AnswerStats }) {
   const parts = [
     `${about}${stats.output_tokens} токенов`,
     speed && `${Math.round(speed)} в секунду`,
-    stats.context_used && `контекст занят на ${Math.round(stats.context_used * 100)} %`,
+    stats.context_used && stats.context_used >= 0.01 && `контекст занят на ${Math.round(stats.context_used * 100)} %`,
   ].filter(Boolean);
   const details = [
     stats.ttft_ms !== undefined && `Первый токен через ${(stats.ttft_ms / 1000).toFixed(1)} с`,

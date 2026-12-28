@@ -76,8 +76,9 @@ class ModelInfo:
 
     @property
     def window(self) -> int | None:
-        """The context that applies now: what the model was loaded with, else its maximum."""
-        return self.context_loaded or self.context_max
+        """The context that applies now. A model that is not loaded yet will be loaded with the server's own
+        setting, usually far below the maximum, so then it is not known."""
+        return self.context_loaded or (None if self.loaded is False else self.context_max)
 
 
 @dataclass

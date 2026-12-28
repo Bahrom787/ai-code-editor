@@ -107,7 +107,7 @@ async def _local_models(provider: str) -> tuple[list[ModelInfo], dict]:
     if status.error:
         return [], {"configured": False, "error": _explain(status.error, provider)}
     models = [
-        ModelInfo(id=f"{provider}:{m.id}", provider=provider, name=m.name or m.id, available=True, context_length=m.window, loaded=m.loaded, local=True)
+        ModelInfo(id=f"{provider}:{m.id}", provider=provider, name=m.name or m.id, available=True, context_length=m.window or m.context_max, loaded=m.loaded, local=True)
         for m in status.models
         if m.text is not False
     ]
@@ -167,7 +167,7 @@ def _notice(data: dict) -> str | None:
         case "fallback":
             return "Выбранная модель не ответила, отвечает запасная модель."
         case "retry":
-            return "Сервер модели не ответил с первого раза, повторяю запрос."
+            return "Сервер модели ответил не сразу, запрос отправлен повторно."
     return None
 
 

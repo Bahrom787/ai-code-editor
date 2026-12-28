@@ -90,6 +90,12 @@ def test_summary_treats_the_conversation_as_data():
     assert [m.role for m in merged] == ["system", "user", "assistant", "user"] and merged[1].pinned
 
 
+def test_the_window_of_a_model_that_is_not_loaded_is_not_known():
+    assert ai.ModelInfo("m", loaded=False, context_max=262144).window is None
+    assert ai.ModelInfo("m", loaded=True, context_max=262144, context_loaded=8192).window == 8192
+    assert ai.ModelInfo("m", context_max=200000).window == 200000
+
+
 # ---------- permissions ----------
 def test_nothing_is_allowed_by_default():
     text, withheld = ai.gather([ai.DataItem("tasks", "купить хлеб"), ai.DataItem("notes", "n")], ai.Permissions(), ai.THIS_DEVICE)

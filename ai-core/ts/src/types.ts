@@ -73,8 +73,11 @@ export interface ModelInfo {
   price_out?: number
 }
 
-/** The context that applies now: what the model was loaded with, else its maximum. */
-export const windowOf = (info: ModelInfo | undefined): number | undefined => info?.context_loaded ?? info?.context_max
+/**
+ * The context that applies now. A model that is not loaded yet will be loaded with the server's own
+ * setting, usually far below the maximum, so then it is not known.
+ */
+export const windowOf = (info: ModelInfo | undefined): number | undefined => info?.context_loaded ?? (info?.loaded === false ? undefined : info?.context_max)
 
 export interface Stats {
   model: string

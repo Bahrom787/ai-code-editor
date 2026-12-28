@@ -211,7 +211,7 @@ for (const kind of wanted) {
   const models = status.models.filter(m => m.text !== false)
   say(`\n${connection.name}: работает, моделей ${models.length}`)
   models.slice(0, 40).forEach((m, i) => {
-    const facts = [m.loaded ? 'загружена' : null, ai.windowOf(m) ? `контекст ${ai.windowOf(m)}` : null, m.quantization, m.size_bytes ? `${gb(m.size_bytes)} ГБ` : null, m.images ? 'изображения' : null, m.tools ? 'инструменты' : null]
+    const facts = [m.loaded ? 'загружена' : null, ai.windowOf(m) ? `контекст ${ai.windowOf(m)}` : m.context_max ? `контекст до ${m.context_max}` : null, m.quantization, m.size_bytes ? `${gb(m.size_bytes)} ГБ` : null, m.images ? 'изображения' : null, m.tools ? 'инструменты' : null]
     say(`  ${i + 1}. ${m.id}${facts.some(Boolean) ? ` (${facts.filter(Boolean).join(', ')})` : ''}`)
   })
   if (flag('--list')) continue
