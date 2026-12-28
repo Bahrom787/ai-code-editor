@@ -8,9 +8,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from .errors import RULES, AiError, classify_text, error_of
+from .model import Event, Message, ModelInfo, Params, ToolCall, ToolSpec
 from .registry import Connection
 from .thinking import Unwrap, parse_arguments
-from .model import Event, Message, ModelInfo, Params, ToolCall, ToolSpec
 
 _AUDIO = re.compile(r"^data:audio/([a-z0-9.+-]{1,20});base64,([A-Za-z0-9+/=]+)$")
 _IMAGE = re.compile(r"^data:(image/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$")

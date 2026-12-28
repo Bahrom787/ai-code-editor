@@ -15,6 +15,7 @@ from typing import Protocol
 from .context import estimate_messages, estimate_tokens, fit_context
 from .errors import AiError, body_error, classify_http
 from .limits import LimitKeeper, Limits, MemoryStore, Price, Slots, Store, retry_delay
+from .model import Event, Message, ModelInfo, Params, Stats, ToolCall, ToolSpec
 from .network import INTERNET
 from .privacy import redact
 from .protocol import (
@@ -31,7 +32,6 @@ from .protocol import (
 )
 from .registry import PROVIDERS, Connection
 from .routing import capable, fallback_allowed
-from .model import Event, Message, ModelInfo, Params, Stats, ToolCall, ToolSpec
 
 log = logging.getLogger("ai_core")
 UNKNOWN_LOCAL_WINDOW = 8192  # a careful guess for a local server that does not say its context

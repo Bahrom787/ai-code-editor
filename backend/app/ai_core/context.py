@@ -6,8 +6,8 @@ Grew out of `fit_context` in LIFEOS (PR 10)."""
 from dataclasses import dataclass, replace
 
 from .errors import AiError
-from .privacy import neutralize
 from .model import Message, ToolSpec
+from .privacy import neutralize
 
 CUT = "\n…[обрезано: не поместилось в контекст модели]"
 FRAME = 4  # tokens around every message

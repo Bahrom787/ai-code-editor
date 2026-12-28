@@ -28,7 +28,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pytest==9.2.0 httpx==0.28.1
+      - run: pip install pytest==9.2.0 httpx==0.28.1 ruff==0.16.9
+      - run: ruff check python
       - name: The TypeScript copy of the contract is up to date
         run: node tools/generate.mjs --check
       - run: npx --yes -p typescript@6.0.3 tsc -p ts

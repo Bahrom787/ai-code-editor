@@ -5,8 +5,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 from .data import load
 from .errors import AiError
-from .network import INTERNET, network_of_url
 from .model import Params
+from .network import INTERNET, network_of_url
 
 _DATA = load("providers")
 PROVIDERS: dict[str, dict] = _DATA["providers"]

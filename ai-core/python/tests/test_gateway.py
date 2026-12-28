@@ -7,12 +7,13 @@ import subprocess
 import urllib.request
 from contextlib import aclosing
 
-import ai_core as ai
 import pytest
-from ai_core.errors import AiError
-from ai_core.protocol import build_count
 from conftest import ROOT
 from raw_transport import RawTransport
+
+import ai_core as ai
+from ai_core.errors import AiError
+from ai_core.protocol import build_count
 
 try:
     from ai_core.httpx_transport import HttpxTransport

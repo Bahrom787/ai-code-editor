@@ -2,11 +2,12 @@
 
 import json
 
-import ai_core as ai
 import pytest
+from conftest import ROOT
+
+import ai_core as ai
 from ai_core.errors import AiError
 from ai_core.protocol import StreamReader, apply_details, apply_show, build_chat, parse_json_answer, parse_models
-from conftest import ROOT
 
 
 def cases(name):

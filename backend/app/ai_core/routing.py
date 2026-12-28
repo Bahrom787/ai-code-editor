@@ -7,9 +7,9 @@ import re
 from dataclasses import dataclass, field
 
 from .data import load
+from .model import ModelInfo
 from .network import farther
 from .registry import Connection
-from .model import ModelInfo
 
 _DATA = load("routing")
 CATEGORIES: tuple[str, ...] = tuple(_DATA["categories"])

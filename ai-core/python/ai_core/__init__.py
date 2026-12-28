@@ -11,11 +11,11 @@ from .context import FitResult, estimate_messages, estimate_tokens, fit_context,
 from .errors import AiError, classify_http, classify_text, message
 from .gateway import ChatRequest, Completion, Gateway, HttpResponse, Transport
 from .limits import Limits, MemoryStore, Price, Slots
+from .model import Event, Message, ModelInfo, Params, Stats, ToolCall, ToolSpec
 from .network import INTERNET, PRIVATE, THIS_DEVICE, network_of_url
 from .privacy import DATA_CATEGORIES, DataItem, Permissions, gather, is_secret_file, redact
 from .registry import PROVIDERS, VERSION, Connection, canonical_kind, export_settings, import_settings
 from .routing import CATEGORIES, Decision, classify, fallback_allowed, route
-from .model import Event, Message, ModelInfo, Params, Stats, ToolCall, ToolSpec
 
 __all__ = [
     "CATEGORIES", "DATA_CATEGORIES", "INTERNET", "PRIVATE", "PROVIDERS", "THIS_DEVICE", "VERSION",

@@ -2,8 +2,9 @@
 
 import asyncio
 
-import ai_core as ai
 import pytest
+
+import ai_core as ai
 from ai_core.context import summary_request, with_summary
 from ai_core.errors import AiError
 from ai_core.limits import LimitKeeper, retry_delay
