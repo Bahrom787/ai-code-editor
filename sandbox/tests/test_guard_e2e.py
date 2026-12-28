@@ -186,18 +186,30 @@ def test_cpu_limit(runner, host):
     assert b["throttling_data"]["throttled_periods"] > 0
 
 
+# The loop runs in a subshell that dies when it cannot fork; the main shell stays to be measured.
+FORK_LOOP = "(i=0; while [ $i -lt 300 ]; do sleep 8 & i=$((i+1)); done; echo spawned-all); exec sleep 6"
+
+
+@pytest.mark.skipif(bool(RUNTIME), reason="gVisor ends the whole sandbox at the limit, see the next test")
 def test_process_limit(runner, host):
-    # The loop runs in a subshell that dies when it cannot fork; the main shell stays to be measured.
-    command = "(i=0; while [ $i -lt 300 ]; do sleep 8 & i=$((i+1)); done; echo spawned-all); exec sleep 6"
-    with running(runner, host, command, timeout=15) as (c, box):
+    with running(runner, host, FORK_LOOP, timeout=15) as (c, box):
         time.sleep(1)
         peak = c.stats(stream=False)["pids_stats"]["current"]
     print(f"processes: {peak}")
     assert 0 < peak <= 64, peak
     end, out = box["result"]
-    if not RUNTIME:
-        assert "spawned-all" not in out
-        assert "can't fork" in out or "Resource temporarily unavailable" in out, (end, out)
+    assert "spawned-all" not in out
+    assert "can't fork" in out or "Resource temporarily unavailable" in out, (end, out)
+
+
+@pytest.mark.skipif(not RUNTIME, reason="only with another runtime")
+def test_process_limit_ends_the_gvisor_sandbox(runner):
+    """The limit counts gVisor's own host threads, so a fork loop stops the sandbox as a whole."""
+    end, out = run(runner, FORK_LOOP, timeout=15)
+    print("fork loop under gVisor:", {k: v for k, v in end.items() if k not in ("stdout", "stderr")}, out[-300:])
+    assert "spawned-all" not in out and end["code"] != 0, (end, out)
+    end, out = run(runner, "echo still-works")
+    assert "still-works" in out  # the next run is not affected
 
 
 def test_disk_limit(runner):
