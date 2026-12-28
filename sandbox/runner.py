@@ -1,6 +1,8 @@
 """Sandbox runner: executes one command per fresh, resource-limited Docker container.
 
 Only the backend talks to this service (shared bearer token, internal network).
+The runner has no Docker socket: it reaches Docker through sandbox-guard (guard/guard.py),
+which forwards only the calls below and only with these locked-down settings.
 Each run:
   * gets a new container from SANDBOX_IMAGE and a new anonymous volume for /workspace;
   * runs as uid 65534 with all capabilities dropped and no-new-privileges;
@@ -27,7 +29,10 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-TOKEN = os.environ.get("SANDBOX_TOKEN", "change-me-sandbox-token")
+TOKEN = os.environ.get("SANDBOX_TOKEN", "")
+if len(TOKEN) < 16 or TOKEN.startswith("change-me"):
+    # No default: a guessable token would let anyone on the network run commands here.
+    raise SystemExit("SANDBOX_TOKEN must be a random value of at least 16 characters (openssl rand -hex 32)")
 IMAGE = os.environ.get("SANDBOX_IMAGE", "ace-sandbox:latest")
 MEMORY = os.environ.get("SANDBOX_MEMORY", "256m")
 CPUS = float(os.environ.get("SANDBOX_CPUS", "0.5"))

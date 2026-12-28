@@ -37,7 +37,7 @@ def check_size(content: str) -> None:
     if "\x00" in content:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Файл содержит нулевые байты: поддерживаются только текстовые файлы")
     if len(content.encode("utf-8")) > get_settings().max_file_bytes:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Файл слишком большой")
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Файл слишком большой")
 
 
 async def upsert_file(db: AsyncSession, project_id: uuid.UUID, raw_path: str, content: str) -> File:
@@ -53,7 +53,7 @@ async def upsert_file(db: AsyncSession, project_id: uuid.UUID, raw_path: str, co
             existing.version += 1
         return existing
     if await count_files(db, project_id) >= get_settings().max_project_files:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Слишком много файлов в проекте")
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Слишком много файлов в проекте")
     await ensure_dirs(db, project_id, path)
     f = File(project_id=project_id, path=path, is_dir=False, content=content)
     db.add(f)
