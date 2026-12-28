@@ -1,0 +1,8 @@
+{
+  "name": "ai-core",
+  "private": true,
+  "type": "module",
+  "description": "One way to talk to language models for every application of the ecosystem (TypeScript).",
+  "scripts": { "test": "node --test test/*.test.ts" },
+  "engines": { "node": ">=22.18" }
+}
