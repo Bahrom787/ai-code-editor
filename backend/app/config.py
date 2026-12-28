@@ -83,8 +83,16 @@ class Settings(BaseSettings):
         if self.environment == "production":
             if len(self.jwt_secret) < 32 or self.jwt_secret.startswith("change-me"):
                 raise ValueError("JWT_SECRET must be set to a random value of at least 32 characters in production")
-            if self.sandbox_token.startswith("change-me"):
-                raise ValueError("SANDBOX_TOKEN must be changed in production")
+            if self.sandbox_token.startswith("change-me") or len(self.sandbox_token) < 16:
+                raise ValueError("SANDBOX_TOKEN must be a random value of at least 16 characters in production")
+            if not self.encryption_key:
+                # Not refused: existing installs keep reading GitHub tokens saved with the derived key.
+                import logging
+
+                logging.getLogger("app.config").warning(
+                    "ENCRYPTION_KEY is empty: GitHub tokens are encrypted with a key derived from JWT_SECRET. "
+                    "Set ENCRYPTION_KEY (see .env.example) and reconnect GitHub to use a separate key."
+                )
         return self
 
 

@@ -112,7 +112,7 @@ async def import_zip(upload: UploadFile, user: User = Depends(get_current_user),
     s = get_settings()
     raw = await upload.read(s.max_import_bytes + 1)
     if len(raw) > s.max_import_bytes:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Архив слишком большой")
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Архив слишком большой")
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))
     except zipfile.BadZipFile as exc:
@@ -134,7 +134,7 @@ async def import_zip(upload: UploadFile, user: User = Depends(get_current_user),
             continue
         total += info.file_size
         if total > s.max_import_bytes:
-            raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Распакованный архив слишком большой")
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Распакованный архив слишком большой")
         data = zf.read(info)
         try:
             text = data.decode("utf-8")
@@ -145,7 +145,7 @@ async def import_zip(upload: UploadFile, user: User = Depends(get_current_user),
         try:
             await upsert_file(db, project.id, info.filename[len(prefix):], text)
         except HTTPException as exc:
-            if exc.status_code == status.HTTP_413_REQUEST_ENTITY_TOO_LARGE:
+            if exc.status_code == status.HTTP_413_CONTENT_TOO_LARGE:
                 raise
             continue  # unsafe or conflicting path (e.g. "../x"): skip the entry, keep the rest
         imported += 1

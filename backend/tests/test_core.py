@@ -141,3 +141,15 @@ async def test_nul_bytes_rejected_on_save(client):
     pid = (await client.post("/api/projects", json={"name": "n", "template": "empty"})).json()["id"]
     r = await client.put(f"/api/projects/{pid}/files/content", params={"path": "a.txt"}, json={"content": "a\x00b"})
     assert r.status_code == 400
+
+
+def test_production_refuses_weak_sandbox_token():
+    import pytest
+
+    from app.config import Settings
+
+    strong = "s" * 40
+    Settings(environment="production", jwt_secret=strong, sandbox_token=strong, encryption_key="k")
+    for weak in ("change-me-sandbox-token", "short"):
+        with pytest.raises(ValueError, match="SANDBOX_TOKEN"):
+            Settings(environment="production", jwt_secret=strong, sandbox_token=weak)

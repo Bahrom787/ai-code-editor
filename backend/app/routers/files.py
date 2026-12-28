@@ -48,7 +48,7 @@ async def create(data: FileCreate, project: Project = Depends(get_owned_project)
     if await get_file(db, project.id, path) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Файл или папка с таким именем уже есть")
     if await count_files(db, project.id) >= get_settings().max_project_files:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Слишком много файлов в проекте")
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Слишком много файлов в проекте")
     if not data.is_dir:
         check_size(data.content)
     await ensure_dirs(db, project.id, path)
