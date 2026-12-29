@@ -63,7 +63,8 @@ jobs:
         working-directory: sandbox
         env:
           SANDBOX_E2E_IMAGE: ace-sandbox:latest
-        run: pytest -q tests
+          SANDBOX_E2E_REQUIRED: "1"
+        run: pytest -q -rs -s tests
       - name: Compose stack - runner reaches Docker only through the guard
         run: |
           cp .env.example .env
@@ -91,5 +92,62 @@ jobs:
           else:
               raise SystemExit('privileged container was allowed')
           "
+      - name: Networks - the backend reaches the runner, the runner reaches neither the database nor the internet
+        run: |
+          docker compose up -d --build backend
+          docker compose exec -T backend python -c "import urllib.request; print(urllib.request.urlopen('http://sandbox:8100/health', timeout=10).read().decode())" | grep '"image_present":true'
+          docker compose exec -T sandbox python -c "
+          import socket
+          for host, port in (('postgres', 5432), ('backend', 5432), ('1.1.1.1', 443)):
+              try:
+                  socket.create_connection((host, port), 3)
+              except OSError as e:
+                  print(host, port, 'closed:', e)
+              else:
+                  raise SystemExit(f'{host}:{port} is reachable from the runner')
+          "
+          docker compose exec -T backend python -c "
+          import socket
+          try:
+              socket.create_connection(('sandbox-guard', 2375), 3)
+          except OSError as e:
+              print('guard closed to the backend:', e)
+          else:
+              raise SystemExit('the backend reaches the guard')
+          "
+      - if: always()
+        run: docker compose logs sandbox-guard sandbox || true
+
+  # The same end-to-end tests with user code on the gVisor kernel, then the deployment profile itself.
+  sandbox-gvisor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r sandbox/requirements.txt httpx pytest
+      - name: Install gVisor (https://gvisor.dev/docs/user_guide/install)
+        run: |
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+          sudo apt-get update && sudo apt-get install -y runsc
+          sudo runsc install && sudo systemctl restart docker
+          runsc --version && docker version --format '{{.Server.Version}}' && uname -r
+      - run: docker build -t ace-sandbox:latest sandbox/image
+      - name: End-to-end tests under gVisor
+        working-directory: sandbox
+        env:
+          SANDBOX_E2E_IMAGE: ace-sandbox:latest
+          SANDBOX_E2E_RUNTIME: runsc
+          SANDBOX_E2E_REQUIRED: "1"
+        run: pytest -q -rs -s tests/test_guard_e2e.py
+      - name: The untrusted profile as deployed
+        run: |
+          cp .env.example .env
+          sed -i "s/^JWT_SECRET=.*/JWT_SECRET=$(openssl rand -hex 32)/;s/^SANDBOX_TOKEN=.*/SANDBOX_TOKEN=$(openssl rand -hex 32)/;s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
+          docker compose -f docker-compose.yml -f docker-compose.untrusted.yml up -d --build sandbox-guard sandbox
+          for i in $(seq 1 30); do docker compose exec -T sandbox python -c "import urllib.request;urllib.request.urlopen('http://localhost:8100/health')" && break; sleep 2; done
+          sh scripts/check-isolation.sh
       - if: always()
         run: docker compose logs sandbox-guard sandbox || true

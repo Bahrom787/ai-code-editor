@@ -153,3 +153,14 @@ def test_production_refuses_weak_sandbox_token():
     for weak in ("change-me-sandbox-token", "short"):
         with pytest.raises(ValueError, match="SANDBOX_TOKEN"):
             Settings(environment="production", jwt_secret=strong, sandbox_token=weak)
+
+
+def test_when_strong_isolation_is_required():
+    from app.config import Settings
+
+    def need(**kw):
+        return Settings(_env_file=None, **kw).needs_strong_isolation
+
+    assert not need()
+    assert need(app_bind="0.0.0.0") and need(cookie_secure=True) and need(frontend_url="https://code.example.com")
+    assert not need(app_bind="0.0.0.0", sandbox_trust_users=True)

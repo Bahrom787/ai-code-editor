@@ -4,10 +4,10 @@ Only the backend talks to this service (shared bearer token, internal network).
 The runner has no Docker socket: it reaches Docker through sandbox-guard (guard/guard.py),
 which forwards only the calls below and only with these locked-down settings.
 Each run:
-  * gets a new container from SANDBOX_IMAGE and a new anonymous volume for /workspace;
+  * gets a new container from SANDBOX_IMAGE and a new in-memory volume of fixed size for /workspace;
   * runs as uid 65534 with all capabilities dropped and no-new-privileges;
   * has no network, a read-only root filesystem (only /workspace and a small /tmp are writable),
-    memory/CPU/PID/file-size limits;
+    memory/CPU/PID/file-size limits, and its output is not logged on the host disk;
   * is killed on timeout or when output exceeds the limit;
   * is removed together with its volume afterwards.
 Output is streamed back as NDJSON lines.
@@ -41,7 +41,30 @@ MAX_OUTPUT = int(os.environ.get("SANDBOX_MAX_OUTPUT", str(512 * 1024)))
 MAX_FILE_SIZE = int(os.environ.get("SANDBOX_MAX_FILE_SIZE", str(10 * 1024 * 1024)))
 MAX_CONCURRENT = int(os.environ.get("SANDBOX_MAX_CONCURRENT", "4"))
 RUNTIME = os.environ.get("SANDBOX_RUNTIME", "")  # e.g. "runsc" for gVisor
+WORKSPACE_SIZE = os.environ.get("SANDBOX_WORKSPACE_SIZE", "128m")
+# "untrusted": code written by strangers. Then the shared host kernel is not enough of a wall.
+PROFILE = os.environ.get("SANDBOX_PROFILE", "trusted")
+STRONG_RUNTIMES = ("runsc",)
+if PROFILE not in ("trusted", "untrusted"):
+    raise SystemExit("SANDBOX_PROFILE must be trusted or untrusted")
+if PROFILE == "untrusted" and RUNTIME not in STRONG_RUNTIMES:
+    raise SystemExit("SANDBOX_PROFILE=untrusted needs SANDBOX_RUNTIME=runsc (gVisor), see docs/UNTRUSTED_CODE_DEPLOYMENT.md")
 UID = 65534
+# The workspace lives in memory only while the container runs, so the container starts first,
+# waits for this marker (the last file of the archive) and only then runs the command.
+MARKER = ".sandbox-ready"
+GATE = f'while [ ! -e "/workspace/{MARKER}" ]; do sleep 0.05; done; rm -f "/workspace/{MARKER}"; '
+
+
+def volume_options() -> dict[str, str]:
+    """Must match Policy.volume_options() in guard/guard.py: the guard refuses anything else."""
+    size = docker.utils.parse_bytes(WORKSPACE_SIZE)
+    return {
+        "type": "tmpfs",
+        "device": "tmpfs",
+        "o": f"size={size},nr_inodes=50000,uid=65534,gid=65534,mode=0755,nosuid,nodev",
+    }
+
 
 app = FastAPI(title="AI Code Editor sandbox runner")
 _slots = asyncio.Semaphore(MAX_CONCURRENT)
@@ -100,7 +123,7 @@ def build_archive(files: list[SandboxFile], stdin: str) -> bytes:
         seen: set[str] = set()
         for f in sorted(files, key=lambda x: x.path):
             rel = _safe(f.path)
-            if rel is None:
+            if rel is None or rel == MARKER:
                 continue
             parts = rel.split("/")
             for i in range(1, len(parts) + (1 if f.is_dir else 0)):
@@ -112,17 +135,18 @@ def build_archive(files: list[SandboxFile], stdin: str) -> bytes:
                 add_file(rel, f.content.encode("utf-8"))
         if stdin:
             add_file(".stdin", stdin.encode("utf-8"))
+        add_file(MARKER, b"")  # last: everything before it is in place when it appears
     return buf.getvalue()
 
 
 def _run_blocking(req: RunRequest, emit, cancel: threading.Event) -> None:
     c = client()
-    volume = c.volumes.create(labels={"ace-sandbox": "1"})
-    container = None
+    volume = container = None
     started = time.monotonic()
     try:
-        script = req.command if not req.stdin else 'exec sh -c "$1" < /workspace/.stdin'
-        command = ["sh", "-c", script] if not req.stdin else ["sh", "-c", script, "runner", req.command]
+        volume = c.volumes.create(driver="local", driver_opts=volume_options(), labels={"ace-sandbox": "1"})
+        script = GATE + 'exec sh -c "$1"' + (" < /workspace/.stdin" if req.stdin else "")
+        command = ["sh", "-c", script, "runner", req.command]
         kwargs = dict(
             image=IMAGE,
             command=command,
@@ -144,6 +168,7 @@ def _run_blocking(req: RunRequest, emit, cancel: threading.Event) -> None:
             volumes={volume.name: {"bind": "/workspace", "mode": "rw"}},
             environment={"HOME": "/tmp", "TERM": "xterm-256color", "FORCE_COLOR": "1"},
             labels={"ace-sandbox": "1"},
+            log_config=docker.types.LogConfig(type="none"),
             detach=True,
             stdin_open=False,
             tty=False,
@@ -151,9 +176,10 @@ def _run_blocking(req: RunRequest, emit, cancel: threading.Event) -> None:
         if RUNTIME:
             kwargs["runtime"] = RUNTIME
         container = c.containers.create(**kwargs)
-        container.put_archive("/workspace", build_archive(req.files, req.stdin))
-        stream = c.api.attach(container.id, stream=True, logs=True, demux=True)
+        stream = c.api.attach(container.id, stream=True, logs=False, demux=True)
         container.start()
+        if not container.put_archive("/workspace", build_archive(req.files, req.stdin)):
+            raise RuntimeError("could not copy the project into the sandbox")
 
         timed_out = threading.Event()
 
@@ -219,10 +245,11 @@ def _run_blocking(req: RunRequest, emit, cancel: threading.Event) -> None:
                 container.remove(force=True)
             except (APIError, NotFound):
                 pass
-        try:
-            volume.remove(force=True)
-        except (APIError, NotFound):
-            pass
+        if volume is not None:
+            try:
+                volume.remove(force=True)
+            except (APIError, NotFound):
+                pass
 
 
 def _check(authorization: str | None) -> None:
@@ -248,7 +275,8 @@ async def health():
 @app.get("/limits")
 async def limits(authorization: str | None = Header(default=None)):
     _check(authorization)
-    return {"memory": MEMORY, "cpus": CPUS, "pids": PIDS, "max_output": MAX_OUTPUT, "network": "none", "runtime": RUNTIME or "runc"}
+    return {"memory": MEMORY, "cpus": CPUS, "pids": PIDS, "max_output": MAX_OUTPUT, "network": "none", "runtime": RUNTIME or "runc",
+            "profile": PROFILE, "workspace": WORKSPACE_SIZE}
 
 
 @app.post("/run")
@@ -272,7 +300,8 @@ async def run(req: RunRequest, authorization: str | None = Header(default=None))
                 finally:
                     loop.call_soon_threadsafe(queue.put_nowait, None)
 
-            threading.Thread(target=target, daemon=True).start()
+            thread = threading.Thread(target=target, daemon=True)
+            thread.start()
             try:
                 while True:
                     item = await queue.get()
@@ -281,5 +310,7 @@ async def run(req: RunRequest, authorization: str | None = Header(default=None))
                     yield (json.dumps(item, ensure_ascii=False) + "\n").encode()
             finally:
                 cancel.set()  # client went away -> kill the container
+                # The slot is free only when the container is gone: the guard counts containers too.
+                await asyncio.shield(asyncio.to_thread(thread.join, 30))
 
     return StreamingResponse(lines(), media_type="application/x-ndjson")

@@ -158,6 +158,51 @@ async def test_sandbox_run_streams(client):
         sandbox_router._transport = None
 
 
+async def test_secret_files_do_not_reach_the_sandbox(client):
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = request.content.decode()
+        return httpx.Response(200, text=json.dumps({"type": "exit", "code": 0}) + "\n")
+
+    sandbox_router._transport = httpx.MockTransport(handler)
+    try:
+        pid = await _project(client)
+        for path in (".env", "deploy/key.pem", ".env.example"):
+            r = await client.post(f"/api/projects/{pid}/files", json={"path": path, "content": f"value-of {path}"})
+            assert r.status_code < 300, r.text
+        events = parse_sse((await client.post(f"/api/projects/{pid}/run", json={"command": "ls"})).text)
+        assert "value-of .env\"" not in seen["body"] and "value-of deploy" not in seen["body"]
+        assert "value-of .env.example" in seen["body"]
+        assert ".env" in events[1][1]["data"] and "deploy/key.pem" in events[1][1]["data"]
+    finally:
+        sandbox_router._transport = None
+
+
+async def test_open_app_runs_code_only_with_strong_isolation(client, monkeypatch):
+    """Reachable from outside + ordinary Docker = no code execution."""
+    runner = {"profile": "trusted"}
+    ran = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/limits":
+            return httpx.Response(200, json=runner)
+        ran.append(1)
+        return httpx.Response(200, text=json.dumps({"type": "exit", "code": 0}) + "\n")
+
+    sandbox_router._transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(sandbox_router.get_settings(), "app_bind", "0.0.0.0")
+    try:
+        pid = await _project(client)
+        url = f"/api/projects/{pid}/run"
+        r = await client.post(url, json={"command": "ls"})
+        assert r.status_code == 503 and "gVisor" in r.text and not ran
+        runner["profile"] = "untrusted"
+        assert (await client.post(url, json={"command": "ls"})).status_code == 200 and ran
+    finally:
+        sandbox_router._transport = None
+
+
 async def test_sandbox_unreachable(client):
     def handler(request):
         raise httpx.ConnectError("nope")
