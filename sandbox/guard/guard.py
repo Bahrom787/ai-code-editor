@@ -10,21 +10,22 @@ the shape the runner sends them:
 
   * containers are created only from SANDBOX_IMAGE, as uid 65534, without network, with
     every capability dropped, no-new-privileges, a read-only root, bounded memory/CPU/PIDs,
-    and with exactly one bind: a volume this guard created, mounted at /workspace;
+    no container log on the host disk, only listed environment names, and exactly one bind:
+    a volume this guard created, mounted at /workspace;
   * any HostConfig key outside a short allowlist (Privileged, CapAdd, Devices, Mounts,
     PidMode, ...) is refused, so new Docker options are refused by default;
-  * volumes are created only with the local driver and no driver options (driver options
-    can bind host paths);
+  * volumes are created only with the local driver and exactly one set of driver options: an
+    in-memory filesystem with a fixed size (other options can bind host paths, and a volume
+    without a size could fill the host disk);
   * start/attach/wait/kill/inspect/remove/archive work only on containers and volumes that
     this guard itself created; exec, build, pull, commit, list, events, ... are refused;
-  * at most GUARD_MAX_CONTAINERS sandbox containers exist at a time.
+  * at most GUARD_MAX_CONTAINERS sandbox containers exist at a time;
+  * whatever outlives GUARD_MAX_LIFETIME, or was left by an earlier guard or a crashed runner,
+    is removed by the guard itself.
 
-Each client connection carries exactly one request (the guard adds ``Connection: close``),
-so a second request can never ride a connection after the first one was checked. The head
-is not relayed as received: the guard refuses control characters in it (Docker ends a line at
-a bare LF, so a header value with one could smuggle a second request) and writes a new head
-from the checked request line and a short allowlist of headers. After the request, nothing
-the client sends reaches Docker.
+Each client connection carries exactly one request. Docker never sees the client's bytes: the
+guard parses the request strictly and writes a new one from the values it checked (request
+line, body length, and for JSON the checked object itself), with ``Connection: close``.
 
 Standard library only: nothing else runs next to the socket.
 """
@@ -37,23 +38,22 @@ import logging
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass, field
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 log = logging.getLogger("sandbox-guard")
 
 MAX_HEAD = 16 * 1024
 SMALL_BODY = 256 * 1024
 _VERSION = re.compile(r"^/v\d+\.\d+(?=/)")
-_ID = re.compile(r"^[0-9a-f]{64}$")
-_VOLUME = re.compile(r"^[0-9a-f]{64}$")
-_SIZE = re.compile(r"^(\d+)([kmg]?)$")
-_METHOD = re.compile(r"^[A-Z]{1,16}$")
-_TARGET = re.compile(r"^/[\x21-\x7e]*$")
-_HEADER = re.compile(r"^[A-Za-z0-9-]{1,64}$")
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-# All that docker-py sends and Docker needs. Expect, Upgrade, HTTP2-Settings, ... are dropped.
-_FORWARDED = ("host", "user-agent", "accept", "content-type", "content-length")
+_ID = re.compile(r"[0-9a-f]{64}")
+_VOLUME = re.compile(r"[0-9a-f]{64}")
+_SIZE = re.compile(r"(\d+)([kmg]?)", re.ASCII)
+_LINE = re.compile(r"(GET|HEAD|POST|PUT|DELETE) (/[!-~]*) HTTP/1\.1")
+_HEADER = re.compile(r"([A-Za-z0-9-]+):[ \t]*([\t -~]*)")
+_LENGTH = re.compile(r"\d{1,12}", re.ASCII)
+READ_TIMEOUT = 30  # seconds a client may take to send its request
 _UNITS = {"": 1, "k": 1024, "m": 1024**2, "g": 1024**3}
 
 UID = "65534:65534"
@@ -73,7 +73,7 @@ class Unknown(Denied):
 
 
 def _bytes(text: str) -> int:
-    m = _SIZE.match(text.strip().lower())
+    m = _SIZE.fullmatch(text.strip().lower())
     if not m:
         raise Denied(f"unreadable size {text!r}")
     return int(m.group(1)) * _UNITS[m.group(2)]
@@ -91,10 +91,14 @@ class Policy:
     max_tmpfs: int = 256 * 1024**2
     max_containers: int = 8
     max_archive: int = 64 * 1024**2
+    max_lifetime: int = 420
+    workspace_size: str = "128m"
+    allowed_env: frozenset[str] = frozenset({"HOME", "TERM", "FORCE_COLOR"})
     required_runtime: str = ""
     fixed_cmd: list[str] | None = None
-    containers: set[str] = field(default_factory=set)
-    volumes: set[str] = field(default_factory=set)
+    # id -> time of creation (monotonic), so that the reaper can find what was left behind
+    containers: dict[str, float] = field(default_factory=dict)
+    volumes: dict[str, float] = field(default_factory=dict)
 
     @classmethod
     def from_env(cls, env=os.environ) -> Policy:
@@ -113,9 +117,24 @@ class Policy:
             max_tmpfs=_bytes(env.get("GUARD_MAX_TMPFS", "256m")),
             max_containers=int(env.get("GUARD_MAX_CONTAINERS", "8")),
             max_archive=_bytes(env.get("GUARD_MAX_ARCHIVE", "64m")),
+            max_lifetime=int(env.get("GUARD_MAX_LIFETIME", "420")),
+            workspace_size=env.get("GUARD_WORKSPACE_SIZE", "128m"),
+            allowed_env=frozenset(
+                n.strip() for n in env.get("GUARD_ALLOWED_ENV", "HOME,TERM,FORCE_COLOR").split(",") if n.strip()
+            ),
             required_runtime=env.get("GUARD_REQUIRED_RUNTIME", "").strip(),
             fixed_cmd=json.loads(fixed) if fixed else None,
         )
+
+    def volume_options(self) -> dict[str, str]:
+        """The only driver options a workspace volume may have. In memory, so what user code
+        writes counts against the container's memory limit and never reaches the host disk."""
+        size = _bytes(self.workspace_size)
+        return {
+            "type": "tmpfs",
+            "device": "tmpfs",
+            "o": f"size={size},nr_inodes=50000,uid=65534,gid=65534,mode=0755,nosuid,nodev",
+        }
 
     # ------------------------------------------------------------------ routing
 
@@ -197,8 +216,8 @@ class Policy:
             raise Denied("volume names are chosen by Docker")
         if body.get("Driver") not in (None, "", "local"):
             raise Denied("only the local volume driver")
-        if body.get("DriverOpts"):
-            raise Denied("volume driver options can bind host paths")
+        if body.get("DriverOpts") != self.volume_options():
+            raise Denied("volume must be the in-memory workspace of the configured size")
         if body.get("Labels") != {self.label: "1"}:
             raise Denied("volume must carry exactly the sandbox label")
 
@@ -235,6 +254,10 @@ class Policy:
         env = body.get("Env") or []
         if not isinstance(env, list) or len(env) > 32 or not all(isinstance(e, str) for e in env):
             raise Denied("bad environment")
+        names = {e.partition("=")[0] for e in env}
+        if not names <= self.allowed_env:
+            # Named, not shown: the value may be a secret that reached the runner by mistake.
+            raise Denied(f"environment names not allowed: {sorted(names - self.allowed_env)}")
         cmd = body.get("Cmd")
         if not isinstance(cmd, list) or not cmd or not all(isinstance(c, str) for c in cmd):
             raise Denied("command must be a list of strings")
@@ -247,7 +270,7 @@ class Policy:
             raise Denied("HostConfig is required")
         allowed = {
             "Memory", "MemorySwap", "ReadonlyRootfs", "NetworkMode", "CapDrop", "SecurityOpt",
-            "Binds", "Ulimits", "Tmpfs", "PidsLimit", "NanoCpus", "Runtime",
+            "Binds", "Ulimits", "Tmpfs", "PidsLimit", "NanoCpus", "Runtime", "LogConfig",
         }
         extra = set(hc) - allowed
         if extra:
@@ -271,6 +294,11 @@ class Policy:
             raise Denied("all capabilities must be dropped")
         if hc.get("SecurityOpt") != ["no-new-privileges"]:
             raise Denied("security options must be exactly no-new-privileges")
+        log_config = hc.get("LogConfig")
+        if not isinstance(log_config, dict) or log_config.get("Type") != "none" or log_config.get("Config"):
+            raise Denied("container output must not be logged on the host")
+        if set(log_config) - {"Type", "Config"}:
+            raise Denied("unknown log option")
         runtime = hc.get("Runtime") or ""
         if self.required_runtime and runtime != self.required_runtime:
             raise Denied(f"runtime must be {self.required_runtime}")
@@ -295,7 +323,7 @@ class Policy:
             raise Denied("/tmp too large")
         limits = {}
         for u in hc.get("Ulimits") or []:
-            if not isinstance(u, dict) or u.get("Name") not in ("fsize", "nofile", "nproc", "core"):
+            if not isinstance(u, dict) or set(u) != {"Name", "Soft", "Hard"} or u.get("Name") not in ("fsize", "nofile", "nproc", "core"):
                 raise Denied("unknown ulimit")
             if not isinstance(u.get("Soft"), int) or not isinstance(u.get("Hard"), int) or u["Soft"] > u["Hard"]:
                 raise Denied("bad ulimit")
@@ -314,14 +342,14 @@ class Policy:
             data = json.loads(body or b"{}")
         except ValueError:
             return
-        if action == "container-create" and _ID.match(str(data.get("Id", ""))):
-            self.containers.add(data["Id"])
-        if action == "volume-create" and _VOLUME.match(str(data.get("Name", ""))):
-            self.volumes.add(data["Name"])
+        if action == "container-create" and _ID.fullmatch(str(data.get("Id", ""))):
+            self.containers[data["Id"]] = time.monotonic()
+        if action == "volume-create" and _VOLUME.fullmatch(str(data.get("Name", ""))):
+            self.volumes[data["Name"]] = time.monotonic()
 
     def removed(self, action: str, oid: str, status: int) -> None:
         if status in (200, 204, 404):
-            (self.containers if action == "container-remove" else self.volumes).discard(oid)
+            (self.containers if action == "container-remove" else self.volumes).pop(oid, None)
 
 
 # ---------------------------------------------------------------------- HTTP plumbing
@@ -344,26 +372,37 @@ def loads(body: bytes):
     return json.loads(body or b"null", object_pairs_hook=_no_duplicates)
 
 
-def _parse_head(raw: bytes) -> tuple[str, str, str, list[tuple[str, str]]]:
-    """Split a request head, refusing anything Docker could read differently than this guard."""
+def _parse_head(raw: bytes) -> tuple[str, str, dict[str, str]]:
+    """Strict: anything that two HTTP parsers could read differently is refused."""
     lines = raw.decode("latin-1").split("\r\n")
-    # Docker (Go) also ends a line at a bare LF. Without this check "X: a\n\nPOST /..." is one
-    # header here and a second, unchecked request there.
-    if any(_CONTROL.search(line) for line in lines):
-        raise Denied("control characters in the request head")
-    parts = lines[0].split(" ")
-    if len(parts) != 3:
+    m = _LINE.fullmatch(lines[0])
+    if not m:
         raise Denied("malformed request line")
-    method, target, version = parts
-    if not _METHOD.match(method) or not _TARGET.match(target) or version != "HTTP/1.1":
-        raise Denied("malformed request line")
-    headers = []
+    headers: dict[str, str] = {}
     for line in lines[1:]:
-        name, colon, value = line.partition(":")
-        if not colon or not _HEADER.match(name):
+        h = _HEADER.fullmatch(line)
+        if not h:
             raise Denied("malformed header")
-        headers.append((name, value.strip()))
-    return method, target, version, headers
+        name = h.group(1).lower()
+        if name in headers:
+            raise Denied("repeated header")
+        headers[name] = h.group(2).strip()
+    if "transfer-encoding" in headers:
+        raise Denied("chunked request bodies are not used by the sandbox")
+    if not _LENGTH.fullmatch(headers.get("content-length", "0")):
+        raise Denied("bad content length")
+    return m.group(1), m.group(2), headers
+
+
+def _build_head(method: str, target: str, length: int, content_type: str = "", attach: bool = False) -> bytes:
+    """The request Docker gets: written here, never copied from the client."""
+    lines = [f"{method} {target} HTTP/1.1", "Host: docker"]
+    if content_type:
+        lines.append(f"Content-Type: {content_type}")
+    if length or method in ("POST", "PUT"):
+        lines.append(f"Content-Length: {length}")
+    lines += ["Connection: Upgrade", "Upgrade: tcp"] if attach else ["Connection: close"]
+    return ("\r\n".join(lines) + "\r\n\r\n").encode("ascii")
 
 
 def _decode_chunked(data: bytes) -> bytes:
@@ -420,81 +459,135 @@ class Guard:
             writer.close()
 
     async def _handle(self, reader, writer) -> None:
+        body = b""
+        content_type = ""
         try:
-            raw_head = await reader.readuntil(b"\r\n\r\n")
-        except asyncio.LimitOverrunError:
-            writer.write(_deny("request head too large"))
-            return
-        try:
-            method, target, version, headers = _parse_head(raw_head[:-4])
-            lower = {k.lower(): v for k, v in headers}
-            names = [k.lower() for k, _ in headers]
-            if "transfer-encoding" in lower:
-                raise Denied("chunked request bodies are not used by the sandbox")
-            if names.count("content-length") > 1 or names.count("host") > 1:
-                raise Denied("repeated header")
-            if not lower.get("content-length", "0").isdigit():
-                raise Denied("bad content length")
-            action, oid = self.policy.route(method, target)
-            length = int(lower.get("content-length", "0") or 0)
-            limit = self.policy.max_archive if action == "archive" else SMALL_BODY
-            if length < 0 or length > limit:
-                raise Denied("request body too large")
-            body = await reader.readexactly(length) if length else b""
-            if action == "volume-create":
-                self.policy.check_volume(loads(body))
-            elif action == "container-create":
-                self.policy.check_container(loads(body))
+            async with asyncio.timeout(READ_TIMEOUT):
+                raw_head = await reader.readuntil(b"\r\n\r\n")
+                method, target, headers = _parse_head(raw_head[:-4])
+                action, oid = self.policy.route(method, target)
+                length = int(headers.get("content-length", "0"))
+                if length > (self.policy.max_archive if action == "archive" else SMALL_BODY):
+                    raise Denied("request body too large")
+                if action != "archive" and length:
+                    body = await reader.readexactly(length)
+            if action in ("volume-create", "container-create"):
+                parsed = loads(body)
+                if action == "volume-create":
+                    self.policy.check_volume(parsed)
+                else:
+                    self.policy.check_container(parsed)
+                body, content_type = json.dumps(parsed).encode(), "application/json"
+            elif action == "archive":
+                content_type = "application/x-tar"
+            elif body.strip() not in (b"", b"{}", b"null"):
+                raise Denied("this call takes no body")
+            else:
+                body = b""
         except Denied as exc:
             log.warning("denied: %s", exc)
             writer.write(_deny(str(exc), exc.status))
             return
-        except (ValueError, KeyError) as exc:
+        except asyncio.LimitOverrunError:
+            writer.write(_deny("request head too large"))
+            return
+        except TimeoutError:
+            writer.write(_deny("request took too long"))
+            return
+        except (ValueError, KeyError, RecursionError) as exc:
             log.warning("denied: unreadable request (%s)", type(exc).__name__)
             writer.write(_deny("unreadable request"))
             return
 
-        kept = [(k, v) for k, v in headers if k.lower() in _FORWARDED]
-        if action == "attach":
-            kept += [("Connection", "Upgrade"), ("Upgrade", "tcp")]
-        else:
-            kept.append(("Connection", "close"))
-        out_head = f"{method} {target} {version}\r\n" + "".join(f"{k}: {v}\r\n" for k, v in kept) + "\r\n"
-
-        if action == "container-create":
+        if action in ("container-create", "volume-create"):
             async with self.lock:
-                if len(self.policy.containers) >= self.policy.max_containers:
-                    writer.write(_deny("too many sandbox containers at once"))
+                held = self.policy.containers if action == "container-create" else self.policy.volumes
+                if len(held) >= self.policy.max_containers:
+                    writer.write(_deny("too many sandboxes at once"))
                     return
-                raw = await self._exchange(out_head.encode() + body)
-                status, resp = _split_response(raw)
-                self.policy.created(action, status, resp)
-            writer.write(raw)
-            return
-        if action == "volume-create":
-            raw = await self._exchange(out_head.encode() + body)
-            status, resp = _split_response(raw)
-            self.policy.created(action, status, resp)
+                raw = await self._exchange(_build_head(method, target, len(body), content_type) + body)
+                self.policy.created(action, *_split_response(raw))
             writer.write(raw)
             return
 
         up_reader, up_writer = await asyncio.open_unix_connection(self.socket_path)
         try:
-            up_writer.write(out_head.encode() + body)
+            up_writer.write(
+                _build_head(method, target, length if action == "archive" else 0, content_type, action == "attach")
+            )
+            if action == "archive":
+                # Passed through in pieces: several large projects must not fill the guard's memory.
+                await self._copy_exactly(reader, up_writer, length)
             await up_writer.drain()
             first = await up_reader.read(65536)
             if action in ("container-remove", "volume-remove"):
                 self.policy.removed(action, oid, _status(first))
             writer.write(first)
             await writer.drain()
-            tasks = [asyncio.create_task(_pipe(up_reader, writer))]
-            # Also for attach: the runner only reads output, so its bytes never go to Docker.
-            tasks.append(asyncio.create_task(_drain_until_eof(reader)))
+            tasks = [
+                asyncio.create_task(_pipe(up_reader, writer)),
+                asyncio.create_task(_drain_until_eof(reader)),
+            ]
             _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for t in pending:
                 t.cancel()
         finally:
             up_writer.close()
+
+    @staticmethod
+    async def _copy_exactly(reader, writer, length: int) -> None:
+        async with asyncio.timeout(READ_TIMEOUT):
+            while length:
+                chunk = await reader.read(min(65536, length))
+                if not chunk:
+                    raise ConnectionError("client left while sending files")
+                length -= len(chunk)
+                writer.write(chunk)
+                await writer.drain()
+
+    # ------------------------------------------------------------------ clean-up
+
+    async def remove_leftovers(self) -> int:
+        """At start: this guard knows none of the sandboxes an earlier one created, so nobody
+        could stop or remove them any more. Remove everything that carries the label."""
+        flt = quote(json.dumps({"label": [f"{self.policy.label}=1"]}))
+        removed = 0
+        for item in await self._get(f"/containers/json?all=1&filters={flt}") or []:
+            removed += await self._delete(f"/containers/{item['Id']}?force=1&v=1")
+        for item in (await self._get(f"/volumes?filters={flt}") or {}).get("Volumes") or []:
+            removed += await self._delete(f"/volumes/{item['Name']}?force=1")
+        return removed
+
+    async def reap(self) -> int:
+        """Remove what the runner should have removed long ago (it crashed or was restarted)."""
+        limit = time.monotonic() - self.policy.max_lifetime
+        removed = 0
+        for cid in [c for c, t in self.policy.containers.items() if t < limit]:
+            if await self._delete(f"/containers/{cid}?force=1&v=1"):
+                self.policy.containers.pop(cid, None)
+                removed += 1
+        for name in [v for v, t in self.policy.volumes.items() if t < limit]:
+            if await self._delete(f"/volumes/{name}?force=1"):
+                self.policy.volumes.pop(name, None)
+                removed += 1
+        return removed
+
+    async def reap_forever(self, every: float) -> None:
+        while True:
+            await asyncio.sleep(every)
+            try:
+                if n := await self.reap():
+                    log.warning("removed %s sandbox objects that outlived the limit", n)
+            except (OSError, ValueError):
+                log.exception("clean-up failed, will retry")
+
+    async def _get(self, path: str):
+        status, body = _split_response(await self._exchange(_build_head("GET", path, 0)))
+        return json.loads(body) if status == 200 else None
+
+    async def _delete(self, path: str) -> bool:
+        status, _ = _split_response(await self._exchange(_build_head("DELETE", path, 0)))
+        return status in (200, 204, 404)
 
     async def _exchange(self, request: bytes) -> bytes:
         up_reader, up_writer = await asyncio.open_unix_connection(self.socket_path)
@@ -524,22 +617,26 @@ async def _drain_until_eof(src: asyncio.StreamReader) -> None:
         pass
 
 
-async def serve(policy: Policy, socket_path: str, host: str, port: int) -> asyncio.base_events.Server:
-    guard = Guard(policy, socket_path)
+async def serve(guard: Guard, host: str, port: int) -> asyncio.base_events.Server:
     return await asyncio.start_server(guard.handle, host, port, limit=MAX_HEAD)
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(name)s %(message)s")
     policy = Policy.from_env()
-    socket_path = os.environ.get("GUARD_DOCKER_SOCKET", "/var/run/docker.sock")
+    guard = Guard(policy, os.environ.get("GUARD_DOCKER_SOCKET", "/var/run/docker.sock"))
     host = os.environ.get("GUARD_HOST", "0.0.0.0")
     port = int(os.environ.get("GUARD_PORT", "2375"))
 
     async def run() -> None:
-        server = await serve(policy, socket_path, host, port)
-        log.info("listening on %s:%s for image %s", host, port, policy.image)
-        async with server:
+        if n := await guard.remove_leftovers():
+            log.warning("removed %s sandbox objects left by an earlier run", n)
+        server = await serve(guard, host, port)
+        log.info(
+            "listening on %s:%s for image %s, runtime %s", host, port, policy.image, policy.required_runtime or "any"
+        )
+        async with server, asyncio.TaskGroup() as tasks:
+            tasks.create_task(guard.reap_forever(min(30.0, policy.max_lifetime / 2)))
             await server.serve_forever()
 
     asyncio.run(run())

@@ -13,6 +13,7 @@ from ..models import Project, Run, User
 from ..schemas import RunIn
 from ..security import get_current_user, get_owned_project
 from ..services.files import list_files
+from ..services.secrets_filter import is_sensitive_path
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["sandbox"])
@@ -26,6 +27,29 @@ _transport: httpx.AsyncBaseTransport | None = None
 
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+ISOLATION_REQUIRED = (
+    "Приложение доступно не только с этого компьютера, а песочница работает без усиленной изоляции, "
+    "поэтому запуск кода выключен. Включите профиль gVisor: docs/UNTRUSTED_CODE_DEPLOYMENT.md"
+)
+
+
+async def _require_isolation() -> None:
+    """Ask the runner, not the settings: only it knows how containers are really started."""
+    s = get_settings()
+    if not s.needs_strong_isolation:
+        return
+    profile = None
+    try:
+        async with httpx.AsyncClient(timeout=5, transport=_transport) as client:
+            r = await client.get(f"{s.sandbox_url}/limits", headers={"Authorization": f"Bearer {s.sandbox_token}"})
+            if r.status_code == 200:
+                profile = r.json().get("profile")
+    except (httpx.HTTPError, ValueError):
+        pass
+    if profile != "untrusted":
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, ISOLATION_REQUIRED)
 
 
 @router.get("/api/sandbox/health")
@@ -55,14 +79,22 @@ async def run(
     key = str(user.id)
     if _active[key] >= MAX_RUNS_PER_USER:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Уже выполняются две команды, дождитесь их завершения")
+    await _require_isolation()
     s = get_settings()
     files = await list_files(db, project.id)
     payload = {
         "command": data.command,
         "timeout": data.timeout,
         "stdin": data.stdin,
-        "files": [{"path": f.path, "content": f.content, "is_dir": f.is_dir} for f in files],
+        "files": [
+            {"path": f.path, "content": f.content, "is_dir": f.is_dir}
+            for f in files
+            if f.is_dir or not is_sensitive_path(f.path)
+        ],
     }
+    # .env, private keys and the like stay in the database: code in the sandbox has no network,
+    # so real keys are of no use there and could only leak into its output.
+    withheld = [f.path for f in files if not f.is_dir and is_sensitive_path(f.path)]
     run_row = Run(project_id=project.id, user_id=user.id, command=data.command, runtime=data.runtime or project.runtime)
     db.add(run_row)
     await db.commit()
@@ -74,6 +106,9 @@ async def run(
         error: str | None = None
         try:
             yield _sse("start", {"run_id": str(run_id)})
+            if withheld:
+                names = ", ".join(withheld[:10]) + (" и другие" if len(withheld) > 10 else "")
+                yield _sse("output", {"stream": "stderr", "data": f"Файлы с секретами в песочницу не передаются: {names}\n"})
             async with httpx.AsyncClient(timeout=httpx.Timeout(data.timeout + 30, connect=5), transport=_transport) as client:
                 async with client.stream(
                     "POST",

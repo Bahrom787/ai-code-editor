@@ -1,0 +1,30 @@
+# Profile for running code written by strangers. Use it on top of the main file:
+#   docker compose -f docker-compose.yml -f docker-compose.untrusted.yml up -d --build
+# gVisor must be installed on the host first: docs/UNTRUSTED_CODE_DEPLOYMENT.md.
+#
+# Two independent locks: the runner does not start without gVisor, and the guard refuses any
+# container that is not started with it, whatever the runner asks for.
+
+services:
+  sandbox-guard:
+    environment:
+      GUARD_REQUIRED_RUNTIME: runsc
+      GUARD_MAX_LIFETIME: 420
+
+  sandbox:
+    environment:
+      SANDBOX_PROFILE: untrusted
+      SANDBOX_RUNTIME: runsc
+
+  backend:
+    environment:
+      ENVIRONMENT: production
+      # The app must be served over HTTPS by a reverse proxy on this host.
+      COOKIE_SECURE: "true"
+      # Never waived in this profile.
+      SANDBOX_TRUST_USERS: "false"
+
+  frontend:
+    # Reached only through the reverse proxy.
+    ports: !override
+      - "127.0.0.1:${APP_PORT:-3000}:3000"

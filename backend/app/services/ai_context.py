@@ -86,7 +86,7 @@ def build_messages(
             "Ты — ИИ-ассистент программиста внутри веб-редактора кода (как Cursor). "
             "Отвечай на языке пользователя, по делу, с примерами кода.",
             f"Проект: «{project.name}». Среда выполнения по умолчанию: {project.runtime}."
-            + (f"\nОписание: {project.description}" if project.description else ""),
+            + (f"\nОписание: {redact(project.description)}" if project.description else ""),
             "Задача: " + MODE_INSTRUCTIONS[data.mode],
             EDIT_FORMAT,
             "Дерево файлов проекта:\n" + tree,
@@ -110,7 +110,7 @@ def build_messages(
         diag = "\n".join(f"- {d.path}:{d.line} [{d.severity}] {redact(d.message)}" for d in data.diagnostics[:100])
         context_parts.append("Диагностика редактора:\n" + diag)
     if data.terminal_output:
-        context_parts.append("Последний вывод терминала:\n```\n" + redact(data.terminal_output[-8000:]) + "\n```")
+        context_parts.append("Последний вывод терминала:\n```\n" + redact(data.terminal_output)[-8000:] + "\n```")
 
     messages: list[dict] = [{"role": "system", "content": system}]
     if context_parts:

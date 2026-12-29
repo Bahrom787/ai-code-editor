@@ -4,6 +4,7 @@ The allowed body is captured from docker-py itself, called with exactly the runn
 arguments, so a docker-py upgrade that changes the body shows up here first.
 """
 
+import asyncio
 import copy
 import json
 import sys
@@ -20,6 +21,7 @@ IMAGE = "ace-sandbox:latest"
 LABEL = "ace-sandbox"
 VOL = "a" * 64
 CID = "b" * 64
+WORKSPACE = Policy(image=IMAGE, label=LABEL).volume_options()
 
 
 class _Captured(Exception):
@@ -50,7 +52,8 @@ def runner_body(**overrides):
                  docker.types.Ulimit(name="nofile", soft=256, hard=256)],
         volumes={VOL: {"bind": "/workspace", "mode": "rw"}},
         environment={"HOME": "/tmp", "TERM": "xterm-256color", "FORCE_COLOR": "1"},
-        labels={LABEL: "1"}, detach=True, stdin_open=False, tty=False,
+        labels={LABEL: "1"}, log_config=docker.types.LogConfig(type="none"),
+        detach=True, stdin_open=False, tty=False,
     )
     kwargs.update(overrides)
     seen = _capture(lambda c: c.containers.create(**kwargs))
@@ -61,8 +64,7 @@ def runner_body(**overrides):
 @pytest.fixture
 def policy():
     p = Policy(image=IMAGE, label=LABEL)
-    p.volumes.add(VOL)
-    p.containers.add(CID)
+    p.volumes[VOL] = p.containers[CID] = 0.0
     return p
 
 
@@ -71,7 +73,7 @@ def test_runner_body_is_allowed(policy):
 
 
 def test_runner_volume_is_allowed(policy):
-    seen = _capture(lambda c: c.volumes.create(labels={LABEL: "1"}))
+    seen = _capture(lambda c: c.volumes.create(driver="local", driver_opts=WORKSPACE, labels={LABEL: "1"}))
     policy.check_volume(seen["data"])
 
 
@@ -121,6 +123,10 @@ def test_runner_volume_is_allowed(policy):
         {"extra_hosts": {"x": "1.2.3.4"}},
         {"volumes_from": ["other"]},
         {"oom_kill_disable": True},
+        {"environment": {"HOME": "/tmp", "OPENROUTER_API_KEY": "x"}},
+        {"environment": {"LD_PRELOAD": "/workspace/x.so"}},
+        {"log_config": docker.types.LogConfig(type="json-file")},
+        {"log_config": docker.types.LogConfig(type="syslog", config={"syslog-address": "tcp://1.2.3.4:514"})},
         {"device_requests": [docker.types.DeviceRequest(count=-1, capabilities=[["gpu"]])]},
     ],
 )
@@ -168,11 +174,14 @@ def test_required_runtime(policy):
 @pytest.mark.parametrize(
     "body",
     [
-        {"Name": "mine", "Labels": {LABEL: "1"}},
+        {"Name": "mine", "DriverOpts": WORKSPACE, "Labels": {LABEL: "1"}},
+        {"Labels": {LABEL: "1"}},  # no size: could fill the host disk
+        {"DriverOpts": WORKSPACE | {"o": WORKSPACE["o"].replace("size=134217728", "size=99999999999")}, "Labels": {LABEL: "1"}},
+        {"DriverOpts": WORKSPACE | {"o": WORKSPACE["o"].replace(",nosuid", "")}, "Labels": {LABEL: "1"}},
         {"Driver": "local", "DriverOpts": {"type": "none", "o": "bind", "device": "/"}, "Labels": {LABEL: "1"}},
-        {"Driver": "nfs", "Labels": {LABEL: "1"}},
-        {"Labels": {}},
-        {"Labels": {LABEL: "1"}, "ClusterVolumeSpec": {}},
+        {"Driver": "nfs", "DriverOpts": WORKSPACE, "Labels": {LABEL: "1"}},
+        {"DriverOpts": WORKSPACE, "Labels": {}},
+        {"DriverOpts": WORKSPACE, "Labels": {LABEL: "1"}, "ClusterVolumeSpec": {}},
     ],
 )
 def test_volume_widening_is_refused(policy, body):
@@ -260,9 +269,9 @@ def test_ambiguous_heads_are_refused(head):
 
 def test_plain_head_is_read():
     head = f"POST /v1.43/containers/{CID}/start HTTP/1.1\r\nHost: d:2375\r\nContent-Length: 0\r\nAccept: */*"
-    method, target, version, headers = guard._parse_head(head.encode())
-    assert (method, target, version) == ("POST", f"/v1.43/containers/{CID}/start", "HTTP/1.1")
-    assert headers == [("Host", "d:2375"), ("Content-Length", "0"), ("Accept", "*/*")]
+    assert guard._parse_head(head.encode()) == (
+        "POST", f"/v1.43/containers/{CID}/start", {"host": "d:2375", "content-length": "0", "accept": "*/*"},
+    )
 
 
 def test_tracking():
@@ -270,7 +279,7 @@ def test_tracking():
     p.created("container-create", 201, json.dumps({"Id": CID, "Warnings": []}).encode())
     p.created("volume-create", 201, json.dumps({"Name": VOL}).encode())
     p.created("container-create", 400, json.dumps({"Id": "c" * 64}).encode())
-    assert p.containers == {CID} and p.volumes == {VOL}
+    assert set(p.containers) == {CID} and set(p.volumes) == {VOL}
     p.removed("container-remove", CID, 204)
     p.removed("volume-remove", VOL, 404)
     assert not p.containers and not p.volumes
@@ -282,3 +291,109 @@ def test_from_env():
     assert p.max_memory == 512 << 20 and p.fixed_cmd == ["python3", "/opt/judge/judge.py"]
     with pytest.raises(SystemExit):
         Policy.from_env({})
+
+
+def test_runner_and_guard_agree_on_the_workspace(monkeypatch):
+    monkeypatch.setenv("SANDBOX_TOKEN", "t" * 32)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.modules.pop("runner", None)
+    monkeypatch.delenv("SANDBOX_WORKSPACE_SIZE", raising=False)
+    import runner
+
+    assert runner.volume_options() == WORKSPACE
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        "get /_ping HTTP/1.1",
+        "CONNECT /_ping HTTP/1.1",
+        "GET /_ping HTTP/1.1\r\nHost: a\r\nHost: b",
+        "POST /containers/create HTTP/1.1\r\nTransfer-Encoding: chunked",
+        "POST /containers/create HTTP/1.1\r\nContent-Length: +5",
+        "POST /containers/create HTTP/1.1\r\nContent-Length: 5, 5",
+        "POST /containers/create HTTP/1.1\r\nContent-Length: 5\r\nContent-Length: 6",
+    ],
+)
+def test_other_unusual_heads_are_refused(head):
+    with pytest.raises(Denied):
+        guard._parse_head(head.encode("latin-1"))
+
+
+class FakeDocker:
+    """Records the exact bytes that reach the Docker socket."""
+
+    def __init__(self, path):
+        self.path, self.requests = str(path), []
+
+    async def __aenter__(self):
+        async def handle(reader, writer):
+            head = await reader.readuntil(b"\r\n\r\n")
+            length = next((int(x.split(b":")[1]) for x in head.split(b"\r\n") if x.lower().startswith(b"content-length")), 0)
+            self.requests.append(head + (await reader.readexactly(length) if length else b""))
+            body = b'{"Id": "%s"}' % (b"d" * 64)
+            writer.write(b"HTTP/1.1 201 Created\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
+            writer.close()
+
+        self.server = await asyncio.start_unix_server(handle, self.path)
+        return self
+
+    async def __aexit__(self, *exc):
+        self.server.close()
+
+
+def _through_guard(tmp_path, policy, request: bytes):
+    async def go():
+        async with FakeDocker(tmp_path / "d.sock") as docker_side:
+            server = await guard.serve(guard.Guard(policy, docker_side.path), "127.0.0.1", 0)
+            reader, writer = await asyncio.open_connection("127.0.0.1", server.sockets[0].getsockname()[1])
+            writer.write(request)
+            await writer.drain()
+            answer = await asyncio.wait_for(reader.read(-1), 10)
+            writer.close()
+            server.close()
+            return answer, docker_side.requests
+
+    return asyncio.run(go())
+
+
+def test_docker_gets_a_request_written_by_the_guard(tmp_path, policy):
+    """Client headers do not travel on, and the body is the object that was checked."""
+    body = json.dumps(runner_body(), indent=3).encode()
+    head = (b"POST /v1.43/containers/create HTTP/1.1\r\nHost: x\r\nX-Registry-Auth: abc\r\n"
+            b"Content-Type: text/plain\r\nContent-Length: %d\r\n\r\n" % len(body))
+    answer, seen = _through_guard(tmp_path, policy, head + body)
+    assert b" 201 " in answer and len(seen) == 1
+    sent_head, _, sent_body = seen[0].partition(b"\r\n\r\n")
+    assert sent_head.split(b"\r\n") == [
+        b"POST /v1.43/containers/create HTTP/1.1", b"Host: docker", b"Content-Type: application/json",
+        b"Content-Length: %d" % len(sent_body), b"Connection: close",
+    ]
+    assert json.loads(sent_body) == json.loads(body)
+    assert "d" * 64 in policy.containers
+
+
+def test_refused_requests_never_reach_docker(tmp_path, policy):
+    for i, raw in enumerate((
+        b"GET /_ping HTTP/1.1\r\nHost: x\r\nX-A: a\nX-B: b\r\n\r\n",
+        b"POST /v1.43/containers/%s/start HTTP/1.1\r\nContent-Length: 20\r\n\r\n" % CID.encode() + b'{"Privileged": true}',
+        b"GET /v1.43/containers/json HTTP/1.1\r\n\r\n",
+    )):
+        (tmp_path / str(i)).mkdir()
+        answer, seen = _through_guard(tmp_path / str(i), policy, raw)
+        assert answer.startswith((b"HTTP/1.1 403", b"HTTP/1.1 404")) and seen == [], raw
+
+
+def test_untrusted_profile_needs_gvisor(monkeypatch):
+    import subprocess
+
+    def start(**env):
+        return subprocess.run(
+            [sys.executable, "-c", "import runner"], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True,
+            env={"PATH": "/usr/bin:/bin", "SANDBOX_TOKEN": "t" * 32, **env},
+        )
+
+    refused = start(SANDBOX_PROFILE="untrusted")
+    assert refused.returncode != 0 and "gVisor" in refused.stderr
+    assert start(SANDBOX_PROFILE="untrusted", SANDBOX_RUNTIME="runsc").returncode == 0
+    assert start().returncode == 0
