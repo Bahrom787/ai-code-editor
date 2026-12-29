@@ -1,11 +1,12 @@
 // A stand-in for AI servers, for automatic tests only. It has no model: it answers with fixed
 // words so that tests can check addresses, streaming, failures and limits. Every answer carries
-// the header `x-ai-core-stand-in`, and tools/check-ai.mjs refuses to report it as a real model.
+// the header `x-ai-core-stand-in`, and kit/main.mjs refuses to report it as a real model.
 //
 //   node stand-in-server.mjs [port]      prints "listening <port>"
 //
 // What happens is chosen by the model name: "ok", "slow", "drop", ... (see `answer`).
 import http from 'node:http'
+import { act } from './actor.mjs'
 
 const words = ['Это ', 'ответ ', 'тестового ', 'сервера, ', 'не ', 'модели.']
 let log = []
@@ -13,11 +14,11 @@ let active = 0
 let peak = 0
 const once = new Map()
 
-const names = ['ok', 'slow', 'very-slow', 'thinks', 'reasons', 'tools', 'json', 'drop', 'silent', 'late', 'whole', 'empty', 'mid-error', 'limited', 'limited-once', 'down-once', 'down', 'oom', 'overflow', 'quota', 'html', 'redirect']
+const names = ['ok', 'slow', 'very-slow', 'thinks', 'reasons', 'tools', 'json', 'drop', 'silent', 'late', 'whole', 'empty', 'mid-error', 'limited', 'limited-once', 'down-once', 'down', 'oom', 'overflow', 'quota', 'html', 'redirect', 'actor-good', 'actor-bad']
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const json = (res, status, body, headers = {}) => {
-  res.writeHead(status, { 'content-type': 'application/json', 'x-ai-core-stand-in': '1', ...headers })
+  res.writeHead(status, { 'content-type': 'application/json', 'x-ai-core-stand-in': '1', 'access-control-allow-origin': '*', ...headers })
   res.end(JSON.stringify(body))
 }
 const fail = (res, status, message, extra = {}, headers = {}) => json(res, status, { error: { message, ...extra } }, headers)
@@ -72,6 +73,17 @@ async function answer(req, res, shape, model, body) {
   const send = part => res.write(`data: ${typeof part === 'string' ? part : JSON.stringify(part)}\n\n`)
   res.write(': keep-alive\n\n')
   if (shape === 'anthropic') send({ type: 'message_start', message: { usage: { input_tokens: input } } })
+  if (model.startsWith('actor')) {
+    const { text = '', tool, slow } = act(body, model === 'actor-good')
+    if (tool) send({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: tool[0], arguments: JSON.stringify(tool[1]) } }] } }] })
+    for (const piece of text.match(/[\s\S]{1,12}/g) ?? []) {
+      if (res.destroyed) return
+      send(s.text(piece))
+      if (slow) await sleep(5)
+    }
+    for (const part of s.end(input, Math.ceil(text.length / 4) || 5)) send(part)
+    return res.end()
+  }
   if (model === 'thinks') for (const t of ['<thi', 'nk>Считаю', ' в уме</th', 'ink>']) send(s.text(t))
   if (model === 'reasons') send(s.thought('Считаю в уме'))
   if (model === 'tools') {
@@ -120,7 +132,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {
       models: names.map(id => ({
         type: 'llm', key: id, display_name: `Stand-in ${id}`, quantization: { name: 'none', bits_per_weight: null }, size_bytes: 1000,
-        loaded_instances: id === 'ok' ? [{ id, config: { context_length: 8192, parallel: 2 } }] : [], max_context_length: 262144,
+        loaded_instances: id === 'ok' || id.startsWith('actor') ? [{ id, config: { context_length: 8192, parallel: 2 } }] : [], max_context_length: 262144,
         capabilities: { vision: false, trained_for_tool_use: true, reasoning: { allowed_options: ['off', 'on'], default: 'on' } },
       })),
     })

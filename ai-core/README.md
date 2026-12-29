@@ -9,7 +9,7 @@
 
 ## Проверить свои модели на Windows
 
-Дважды щёлкните `check-ai.cmd`. Нужен Node.js 22.18 или новее. Ничего не скачивается.
+[Скачайте архив](https://github.com/Bahrom787/ai-code-editor/raw/phase2/ai-core/ai-core/check-ai.zip), откройте его и дважды щёлкните `check-ai.cmd`. Проверка ничего не ставит и пишет один отчёт. Подробнее: [LOCAL_AI_SETUP.md](docs/LOCAL_AI_SETUP.md). Из чего собран файл: [kit](kit/README.md).
 
 ## Использование
 

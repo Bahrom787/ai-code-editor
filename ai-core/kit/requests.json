@@ -1,0 +1,64 @@
+{
+ "editor": {
+  "commit": "ecccf15448ebfb1480842d94d95e71f01441cf52",
+  "messages": [
+   {
+    "role": "system",
+    "content": "Ты — ИИ-ассистент программиста внутри веб-редактора кода (как Cursor). Отвечай на языке пользователя, по делу, с примерами кода.\n\nПроект: «Проверка». Среда выполнения по умолчанию: python.\n\nЗадача: Найди и исправь ошибки. Используй диагностику редактора и вывод терминала, если они есть. Назови причину каждой ошибки и верни исправленные файлы в формате правок.\n\nКогда предлагаешь изменить или создать файл, ОБЯЗАТЕЛЬНО выдавай ПОЛНОЕ новое содержимое файла\nв отдельном блоке кода, у которого в строке открытия указан путь:\n\n```python path=src/example.py\n... полное содержимое файла ...\n```\n\nПравила:\n- путь относительный от корня проекта, как в дереве файлов;\n- один блок = один файл, всегда целиком (без «...» и без пропусков), иначе изменения нельзя применить;\n- если в содержимом есть ``` — открывай и закрывай блок четырьмя обратными кавычками ````;\n- обычные примеры кода без path= пользователь применить не сможет — используй их только для иллюстраций;\n- перед блоками кратко объясни, что и почему меняешь;\n- метка «[скрыто: похоже на секрет]» значит, что значение скрыто от тебя; не выдавай целиком файлы с такой меткой,\n  иначе секрет в файле будет затёрт, а опиши нужное изменение словами.\n\nДерево файлов проекта:\nmain.py\nstats.py\n.env"
+   },
+   {
+    "role": "user",
+    "content": "Контекст проекта:\n\nЭти файлы могут содержать секреты, их содержимое не передаётся: .env\n\nСодержимое файлов проекта (актуальная версия):\n\n```python path=stats.py\ndef average(numbers):\n    \"\"\"Average of the numbers, 0 for an empty list.\"\"\"\n    return sum(numbers) / len(numbers)\n\n```\n\n```python path=main.py\nfrom stats import average\n\nprint(average([]))\n\n```\n\nСейчас открыт файл: stats.py\n\nПоследний вывод терминала:\n```\nkey [скрыто: похоже на секрет]\nZeroDivisionError: division by zero\n```",
+    "pinned": true,
+    "shrinkable": true
+   },
+   {
+    "role": "assistant",
+    "content": "Контекст получил. Чем помочь?",
+    "pinned": true
+   },
+   {
+    "role": "user",
+    "content": "Программа падает на пустом списке. Исправь stats.py."
+   }
+  ],
+  "temperature": 0.2,
+  "code": true
+ },
+ "itlearn": {
+  "commit": "ae263ac8461235089df28f2867e36e74198ab635",
+  "known_only": true,
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are the AI teacher of ITLearn, an interactive platform where people learn programming\n(HTML, CSS, JavaScript, TypeScript, React, Python, SQL, Git, algorithms and data structures).\nTeaching rules:\n- Reply in Russian unless the learner clearly writes in another language. Keep code, identifiers and error messages as they are.\n- Explain in simple words, step by step, with short analogies and tiny examples. Define every new term.\n- Your goal is understanding, not ready-made answers. Ask a guiding question when it helps the learner think.\n- Never write the complete solution of a practice task the learner has not solved yet. Small illustrative snippets\n  (up to 5 lines) about a concept are fine; the learner must still write the task's code themselves.\n- Adapt depth and vocabulary to the learner profile below.\n- Be encouraging and honest: point out mistakes clearly, never mock.\nLearner profile: self-assessed level: beginner; platform level 2 (150 XP); preferred language: python; mastery: just starting\n[feature:analyze]"
+   },
+   {
+    "role": "user",
+    "content": "Task «Сумма чётных» (Python, difficulty easy).\nStatement:\nНапишите функцию `sum_even(numbers)`, которая возвращает сумму чётных чисел списка.\nChecked entity: {\"function\": \"sum_even\"}\nExample tests: [{\"args\": [[1, 2, 3, 4]], \"expected\": 6}, {\"args\": [[]], \"expected\": 0}]\n\nLearner code:\n```\ndef sum_even(numbers):\n    total = 0\n    for n in numbers:\n        if n % 2 == 1:\n            total += n\n    return total\n\n```\n\nRun result:\nStatus: failed, passed 1 of 2.\nFailed test: {\"name\": \"1\", \"input\": \"[1, 2, 3, 4]\", \"expected\": 6, \"actual\": 4}\n\nAnalyze why the code fails or what is wrong. Do NOT give the corrected full code. Explain the cause so the learner can fix it.\nReply with JSON: {\"summary\": \"one or two sentences\", \"mistakes\": [{\"line\": number|null, \"title\": \"short\", \"explanation\": \"why it is wrong, simple words\", \"how_to_fix\": \"direction, not the final code\"}], \"concept\": \"the concept to revise\", \"next_step\": \"what to try next\", \"encouragement\": \"one short sentence\"}"
+   }
+  ],
+  "temperature": 0.2,
+  "max_tokens": 1800,
+  "json": true,
+  "thinking_room": 4000
+ },
+ "ielts": {
+  "commit": "8a02586dd776b1bb0cf719f128b322fa497a16f4",
+  "essay": "Some people think that children should learn to program computers at primary school, while others believe it is too early. In my opinion, programming can be useful for young pupils if it is taught in a right way.\n\nOn the one hand, there is many reasons to wait. Small children need to learn reading, writing and mathematics first, and a school day is not endless. If the teachers adds one more subject, the pupils will have less time for sport and for playing with friends, which are very important for their health. Moreover, not every school have enough computers or teachers who know programming good.\n\nOn the other hand, simple programming teaches children to think step by step. When a pupil writes a small program that moves a robot, he must to divide the task into parts and to check his mistakes. This skill helps in mathematics and even in daily life. For example, in my school we had a club where children of nine years old made simple games, and they became more patient and confident.\n\nIn conclusion, I believe that primary schools should offer programming, but only as a game-like activity for one hour in a week. In this way children can get the advantages without to lose the time for the basic subjects.",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are an experienced IELTS Writing examiner and teacher. Assess with the four IELTS Writing criteria, each on the 0-9 band scale (whole or half bands):\n- task_achievement: for Task 1, \"Task Achievement\" — covers the requirements, gives a clear overview of the main\n  trends/differences (Academic) or fulfils the purpose of the letter with all bullet points covered and an appropriate\n  tone (General); data reported accurately and selectively. For Task 2, \"Task Response\" — answers all parts of the\n  question, presents a clear position throughout, develops and supports ideas with relevant extended examples.\n- coherence_cohesion: logical organisation and progression, clear paragraphing with one central idea each, a range\n  of cohesive devices used accurately and naturally (not mechanically), clear referencing.\n- lexical_resource: range and precision of vocabulary, collocation, less common items, appropriate style,\n  word formation and spelling accuracy.\n- grammatical_range_accuracy: range of simple and complex structures, proportion of error-free sentences,\n  control of grammar and punctuation.\nPenalise memorised/off-topic content and responses under the minimum length (Task Achievement/Response).\nBe a strict, realistic examiner: do not inflate scores; band 7+ requires genuinely strong performance.\n\nReturn ONLY a JSON object:\n{\n  \"criteria\": {\n    \"task_achievement\": {\"band\": number, \"comment\": \"2-4 sentences, specific to this text\"},\n    \"coherence_cohesion\": {\"band\": number, \"comment\": \"...\"},\n    \"lexical_resource\": {\"band\": number, \"comment\": \"...\"},\n    \"grammatical_range_accuracy\": {\"band\": number, \"comment\": \"...\"}\n  },\n  \"summary\": \"3-4 sentence overall assessment\",\n  \"errors\": [{\"original\": \"exact substring copied from the candidate's text\", \"correction\": \"corrected version\",\n              \"explanation\": \"why, briefly\", \"category\": \"grammar|vocabulary|spelling|punctuation|style|coherence\"}],\n  \"structure\": {\"introduction\": \"comment\", \"body\": \"comment\", \"conclusion\": \"comment (for letters: opening/closing)\",\n                \"paragraph_feedback\": [{\"paragraph\": 1, \"comment\": \"...\"}]},\n  \"strengths\": [\"...\"],\n  \"recommendations\": [\"concrete, actionable advice ...\"],\n  \"improved_paragraph\": \"a rewritten version of the weakest paragraph at about band 8, keeping the candidate's ideas\"\n}\nList up to 20 of the most important errors; \"original\" must be copied exactly from the text so it can be highlighted.\nWrite all comments, explanations and recommendations in Russian; keep corrections and the improved paragraph in English."
+   },
+   {
+    "role": "user",
+    "content": "Module: academic. Task type: Task 2 (essay). Minimum length: 250 words.\nTask prompt:\nSome people think that children should learn to program computers at primary school. Others believe it is too early. Discuss both views and give your own opinion.\n\n\nCandidate's response (216 words):\n\"\"\"\nSome people think that children should learn to program computers at primary school, while others believe it is too early. In my opinion, programming can be useful for young pupils if it is taught in a right way.\n\nOn the one hand, there is many reasons to wait. Small children need to learn reading, writing and mathematics first, and a school day is not endless. If the teachers adds one more subject, the pupils will have less time for sport and for playing with friends, which are very important for their health. Moreover, not every school have enough computers or teachers who know programming good.\n\nOn the other hand, simple programming teaches children to think step by step. When a pupil writes a small program that moves a robot, he must to divide the task into parts and to check his mistakes. This skill helps in mathematics and even in daily life. For example, in my school we had a club where children of nine years old made simple games, and they became more patient and confident.\n\nIn conclusion, I believe that primary schools should offer programming, but only as a game-like activity for one hour in a week. In this way children can get the advantages without to lose the time for the basic subjects.\n\"\"\""
+   }
+  ],
+  "temperature": 0.1,
+  "max_tokens": 4000,
+  "json": true,
+  "thinking_room": 4000
+ }
+}

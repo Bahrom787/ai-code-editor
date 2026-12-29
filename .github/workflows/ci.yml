@@ -38,20 +38,62 @@ jobs:
         working-directory: ai-core/python
       - name: The copy in the backend is up to date
         run: node tools/sync.mjs python ../backend/app/ai_core --check
-      - name: The check script refuses to take the test server for a model
+
+  # check-ai.cmd, the file people download to check real models. The tests play a good and a bad model:
+  # they show that its checks can pass and can fail, and nothing about real models.
+  ai-kit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: The file is what its sources give
         run: |
-          node testkit/stand-in-server.mjs 4567 & sleep 2
-          code=0; node tools/check-ai.mjs --server lmstudio --url http://127.0.0.1:4567 || code=$?
-          test "$code" = 3
-          node tools/check-ai.mjs --server lmstudio --url http://127.0.0.1:4567 --allow-stand-in --out reports
-          grep -q "ЭТО ТЕСТОВЫЙ СЕРВЕР" reports/*.md
-      - name: The double-click file starts
-        if: runner.os == 'Windows'
+          for app in aether grow; do
+            git clone -q "https://github.com/$(node -p "require('./kit/sources.json').$app.repository")" "/tmp/$app"
+            git -C "/tmp/$app" checkout -q "$(node -p "require('./kit/sources.json').$app.commit")"
+          done
+          npm install --prefix kit --no-save --no-audit --no-fund esbuild@0.28.2 zod@4.6.7
+          build="node kit/build.mjs --aether /tmp/aether --grow /tmp/grow"
+          # The new file goes to the log: whoever has no zod at hand can take it from there.
+          $build --check || { $build; echo "BEGIN ZIP"; base64 -w 4000 check-ai.zip; echo "END ZIP"; exit 1; }
+
+  ai-kit-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
         shell: cmd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Opened from the archive, in a folder with spaces and Russian letters
         run: |
+          chcp 65001 >nul
+          mkdir "C:\Проверка ИИ"
+          tar -xf ai-core\check-ai.zip -C "C:\Проверка ИИ"
+          cd /d "C:\Проверка ИИ"
           call check-ai.cmd --list
           if %errorlevel% neq 1 exit /b 1
+          start "" /b node "%GITHUB_WORKSPACE%\ai-core\testkit\stand-in-server.mjs" 4567
+          powershell -Command Start-Sleep 2
+          call check-ai.cmd --server lmstudio --url http://127.0.0.1:4567
+          if %errorlevel% neq 3 exit /b 1
+          for %%m in (actor-good actor-bad) do call check-ai.cmd --server lmstudio --url http://127.0.0.1:4567 --model %%m --allow-stand-in --out "C:\reports\%%m"
           exit /b 0
+      - name: The good model passes every check, the bad one does not, and the report names nobody
+        shell: bash
+        run: |
+          cat /c/reports/actor-good/*.md | cut -c1-300
+          grep -q "ЭТО ТЕСТОВЫЙ СЕРВЕР" /c/reports/actor-good/*.md
+          test "$(grep -c '\*\*нет\*\*' /c/reports/actor-good/*.md)" = 0
+          test "$(grep -c '\*\*нет\*\*' /c/reports/actor-bad/*.md)" -ge 10
+          ! grep -qi "$(hostname)\|$USERNAME" /c/reports/*/*.md
 
   backend:
     runs-on: ubuntu-latest
