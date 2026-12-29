@@ -1,0 +1,33 @@
+[
+  { "name": "magnitude", "connection": { "kind": "magnitude" },
+    "list": { "object": "list", "data": [{ "id": "magnitudedev/Qwen4-35B-A3B-Magnitude", "name": "Qwen4 35B-A3B", "context_length": 65536, "architecture": { "input_modalities": ["text", "image"] }, "supported_parameters": ["tools", "response_format"], "reasoning": { "supported_efforts": ["off", "low", "high", "xhigh"] } }] },
+    "models": [{ "id": "magnitudedev/Qwen4-35B-A3B-Magnitude", "name": "Qwen4 35B-A3B", "context_max": 65536, "efforts": ["off", "low", "high", "xhigh"], "images": true, "audio": false, "documents": false, "tools": true, "structured": true }] },
+  { "name": "lm studio 0.4", "connection": { "kind": "lmstudio" },
+    "list": { "data": [{ "id": "qwen/qwen3-30b-a3b-2507" }, { "id": "embed" }, { "id": "other" }] },
+    "details": { "http://127.0.0.1:1234/api/v1/models": { "models": [
+      { "type": "llm", "key": "qwen/qwen3-30b-a3b-2507", "display_name": "Qwen3 30B A3B 2507", "quantization": { "name": "Q4_K_M", "bits_per_weight": 4 }, "size_bytes": 18600000000, "loaded_instances": [{ "id": "qwen/qwen3-30b-a3b-2507", "config": { "context_length": 32768, "parallel": 4 } }], "max_context_length": 262144, "capabilities": { "vision": false, "trained_for_tool_use": true } },
+      { "type": "embedding", "key": "embed", "display_name": "Embed", "quantization": null, "size_bytes": 84000000, "loaded_instances": [], "max_context_length": 2048 }] } },
+    "models": [
+      { "id": "qwen/qwen3-30b-a3b-2507", "name": "Qwen3 30B A3B 2507", "loaded": true, "context_max": 262144, "context_loaded": 32768, "quantization": "Q4_K_M", "size_bytes": 18600000000, "parallel": 4, "images": false, "tools": true, "embeddings": false, "text": true },
+      { "id": "embed", "name": "Embed", "loaded": false, "context_max": 2048, "size_bytes": 84000000, "embeddings": true, "text": false },
+      { "id": "other" }] },
+  { "name": "lm studio before 0.4", "connection": { "kind": "lmstudio" },
+    "list": { "data": [{ "id": "qwen-vl" }] },
+    "details": { "http://127.0.0.1:1234/api/v0/models": { "data": [{ "id": "qwen-vl", "type": "vlm", "state": "not-loaded", "quantization": "Q4_K_M", "max_context_length": 32768 }] } },
+    "models": [{ "id": "qwen-vl", "loaded": false, "context_max": 32768, "quantization": "Q4_K_M", "images": true, "embeddings": false, "text": true }] },
+  { "name": "ollama", "connection": { "kind": "ollama" },
+    "list": { "data": [{ "id": "qwen3:30b", "object": "model", "owned_by": "library" }, { "id": "b" }] },
+    "details": { "http://127.0.0.1:11434/api/ps": { "models": [{ "name": "qwen3:30b", "model": "qwen3:30b", "context_length": 4096 }] } },
+    "show": { "qwen3:30b": { "capabilities": ["completion", "tools", "thinking"], "model_info": { "general.architecture": "qwen3moe", "qwen3moe.context_length": 40960 }, "thinking": { "values": ["low", "high"], "default": "high" } } },
+    "models": [{ "id": "qwen3:30b", "loaded": true, "context_max": 40960, "context_loaded": 4096, "efforts": ["low", "high"], "images": false, "tools": true, "embeddings": false, "text": true }, { "id": "b", "loaded": false }] },
+  { "name": "openrouter", "connection": { "kind": "openrouter" },
+    "list": { "data": [{ "id": "qwen/qwen3-30b-a3b", "name": "Qwen: Qwen3 30B A3B", "context_length": 40960, "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] }, "pricing": { "prompt": "0.0000001", "completion": "0.0000003" }, "top_provider": { "context_length": 40960, "max_completion_tokens": 8192 }, "supported_parameters": ["temperature"] }, { "name": "no id" }, 5] },
+    "models": [{ "id": "qwen/qwen3-30b-a3b", "name": "Qwen: Qwen3 30B A3B", "context_max": 40960, "max_output": 8192, "images": false, "audio": false, "documents": false, "tools": false, "structured": false, "text": true, "price_in": 0.1, "price_out": 0.3 }] },
+  { "name": "openai says only the id", "connection": { "kind": "openai" }, "list": { "data": [{ "id": "gpt-x", "object": "model" }] }, "models": [{ "id": "gpt-x" }] },
+  { "name": "anthropic", "connection": { "kind": "anthropic" },
+    "list": { "data": [{ "id": "claude-x", "display_name": "Claude X", "max_input_tokens": 200000, "max_tokens": 64000, "capabilities": { "image_input": { "supported": true }, "pdf_input": { "supported": true }, "structured_outputs": { "supported": true }, "effort": { "supported": true, "low": { "supported": true }, "medium": { "supported": true }, "high": { "supported": true }, "xhigh": null, "max": { "supported": false } } } }] },
+    "models": [{ "id": "claude-x", "name": "Claude X", "context_max": 200000, "max_output": 64000, "efforts": ["low", "medium", "high"], "images": true, "documents": true, "structured": true, "text": true }] },
+  { "name": "gemini", "connection": { "kind": "gemini" },
+    "list": { "models": [{ "name": "models/gemini-x", "displayName": "Gemini X", "inputTokenLimit": 1048576, "outputTokenLimit": 65536, "supportedGenerationMethods": ["generateContent", "countTokens"] }, { "name": "models/embed", "supportedGenerationMethods": ["embedContent"] }] },
+    "models": [{ "id": "gemini-x", "name": "Gemini X", "context_max": 1048576, "max_output": 65536, "text": true, "embeddings": false }, { "id": "embed", "text": false, "embeddings": true }] }
+]

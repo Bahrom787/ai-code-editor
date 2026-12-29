@@ -9,6 +9,92 @@ permissions:
   contents: read
 
 jobs:
+  # The shared AI library: one contract, two languages, the same cases for both.
+  ai-core:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: ai-core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest==9.2.0 httpx==0.28.1 ruff==0.16.9
+      - run: ruff check python
+      - name: The TypeScript copy of the contract is up to date
+        run: node tools/generate.mjs --check
+      - run: npx --yes -p typescript@6.0.3 tsc -p ts
+      - run: node --test ts/test/*.test.ts
+      - run: python -m pytest -q
+        working-directory: ai-core/python
+      - name: The copy in the backend is up to date
+        run: node tools/sync.mjs python ../backend/app/ai_core --check
+
+  # check-ai.cmd, the file people download to check real models. The tests play a good and a bad model:
+  # they show that its checks can pass and can fail, and nothing about real models.
+  ai-kit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: The file is what its sources give
+        run: |
+          for app in aether grow; do
+            git clone -q "https://github.com/$(node -p "require('./kit/sources.json').$app.repository")" "/tmp/$app"
+            git -C "/tmp/$app" checkout -q "$(node -p "require('./kit/sources.json').$app.commit")"
+          done
+          npm install --prefix kit --no-save --no-audit --no-fund esbuild@0.28.2 zod@4.6.7
+          build="node kit/build.mjs --aether /tmp/aether --grow /tmp/grow"
+          # The new file goes to the log: whoever has no zod at hand can take it from there.
+          $build --check || { $build; echo "BEGIN ZIP"; base64 -w 4000 check-ai.zip; echo "END ZIP"; exit 1; }
+
+  ai-kit-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Opened from the archive, in a folder with spaces and Russian letters
+        run: |
+          chcp 65001 >nul
+          mkdir "C:\Проверка ИИ"
+          powershell -Command "Expand-Archive ai-core\check-ai.zip 'C:\Проверка ИИ'"
+          cd /d "C:\Проверка ИИ"
+          call check-ai.cmd --list
+          if %errorlevel% neq 1 exit /b 1
+          start "" /b node "%GITHUB_WORKSPACE%\ai-core\testkit\stand-in-server.mjs" 4567
+          powershell -Command Start-Sleep 2
+          call check-ai.cmd --server lmstudio --url http://127.0.0.1:4567
+          if %errorlevel% neq 3 exit /b 1
+          for %%m in (actor-good actor-bad) do call check-ai.cmd --server lmstudio --url http://127.0.0.1:4567 --model %%m --allow-stand-in --out "C:\reports\%%m"
+          exit /b 0
+      - name: The good model passes every check, the bad one does not, and the report names nobody
+        shell: bash
+        run: |
+          cat /c/reports/actor-good/*.md | cut -c1-300
+          grep -q "ЭТО ТЕСТОВЫЙ СЕРВЕР" /c/reports/actor-good/*.md
+          test "$(grep -c '\*\*нет\*\*' /c/reports/actor-good/*.md)" = 0
+          test "$(grep -c '\*\*нет\*\*' /c/reports/actor-bad/*.md)" -ge 10
+          ! grep -qi "$(hostname)\|$USERNAME" /c/reports/*/*.md
+
   backend:
     runs-on: ubuntu-latest
     services:
@@ -48,6 +134,57 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
+
+  # The assistant in a real browser, with a stand-in for LM Studio. Look at the screenshots in the artifact.
+  assistant-ui:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: editor
+          POSTGRES_PASSWORD: editor
+          POSTGRES_DB: editor
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U editor -d editor" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      JWT_SECRET: ci-secret-ci-secret-ci-secret-ci-secret
+      LMSTUDIO_BASE_URL: http://127.0.0.1:1234
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Backend and the stand-in server
+        run: |
+          pip install -q -r backend/requirements.txt
+          (cd backend && alembic upgrade head && nohup uvicorn app.main:app --port 8000 > /tmp/backend.log 2>&1 &)
+          nohup node ai-core/testkit/stand-in-server.mjs 1234 > /tmp/ai.log 2>&1 &
+      - name: Frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          cp -r public .next/standalone/ && cp -r .next/static .next/standalone/.next/
+          HOSTNAME=127.0.0.1 nohup node .next/standalone/server.js > /tmp/frontend.log 2>&1 &
+      - name: Look at it
+        working-directory: frontend
+        run: |
+          npm install --no-save playwright@1.66.1
+          npx playwright install --with-deps chromium
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/api/health >/dev/null && break; sleep 1; done
+          SHOTS=/tmp/shots node e2e/ai-panel.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: assistant-ui
+          path: |
+            /tmp/shots
+            /tmp/*.log
 
   sandbox:
     runs-on: ubuntu-latest

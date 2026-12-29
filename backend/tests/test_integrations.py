@@ -28,8 +28,30 @@ def ai_mock():
 
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
-        if url.endswith("/api/tags"):
-            return httpx.Response(200, json={"models": [{"name": "qwen2.5-coder:7b"}]})
+        if ":11434/" in url:  # Ollama, through its OpenAI-style API
+            if url.endswith("/v1/models"):
+                return httpx.Response(200, json={"data": [{"id": "qwen2.5-coder:7b"}]})
+            if url.endswith("/v1/chat/completions"):
+                lines = ['data: {"choices":[{"delta":{"content":"ol"}}]}', 'data: {"choices":[{"delta":{"content":"lama"},"finish_reason":"stop"}]}', "data: [DONE]"]
+                return httpx.Response(200, text="\n\n".join(lines) + "\n\n", headers={"content-type": "text/event-stream"})
+            return httpx.Response(404)
+        if ":1234/" in url:  # LM Studio with one loaded model and one that is not
+            if url.endswith("/v1/models") and "/api/" not in url:
+                return httpx.Response(200, json={"data": [{"id": "qwen/qwen3-30b"}, {"id": "embed"}]})
+            if url.endswith("/api/v1/models"):
+                return httpx.Response(200, json={"models": [
+                    {"type": "llm", "key": "qwen/qwen3-30b", "display_name": "Qwen3 30B", "max_context_length": 262144,
+                     "loaded_instances": [{"id": "qwen/qwen3-30b", "config": {"context_length": state.get("window", 8192), "parallel": 2}}]},
+                    {"type": "embedding", "key": "embed", "loaded_instances": [], "max_context_length": 2048},
+                ]})
+            if url.endswith("/chat/completions"):
+                if state["mode"] == "overflow":
+                    return httpx.Response(400, json={"error": "The prompt is longer than the context length"})
+                lines = ['data: {"choices":[{"delta":{"reasoning_content":"думаю"}}]}', 'data: {"choices":[{"delta":{"content":"локально"},"finish_reason":"stop"}]}',
+                         f'data: {{"choices":[],"usage":{{"prompt_tokens":{len(request.content.decode()) // 3},"completion_tokens":7}}}}', "data: [DONE]"]
+                return httpx.Response(200, text="\n\n".join(lines) + "\n\n", headers={"content-type": "text/event-stream"})
+        if ":10100/" in url:
+            raise httpx.ConnectError("connection refused")  # Magnitude is not running
         if url.endswith("/models"):
             return httpx.Response(200, json={"data": [{"id": "test/model-a", "context_length": 128000}]})
         if url.endswith("/chat/completions"):
@@ -37,13 +59,9 @@ def ai_mock():
                 return httpx.Response(401, json={"error": {"message": "No auth credentials found"}})
             chunks = [": OPENROUTER PROCESSING", 'data: {"choices":[{"delta":{"content":"Привет"}}]}', 'data: {"choices":[{"delta":{"content":", мир"}}]}', "data: [DONE]"]
             return httpx.Response(200, text="\n\n".join(chunks) + "\n\n", headers={"content-type": "text/event-stream"})
-        if url.endswith("/api/chat"):
-            lines = [json.dumps({"message": {"content": "ol"}, "done": False}), json.dumps({"message": {"content": "lama"}, "done": True})]
-            return httpx.Response(200, text="\n".join(lines))
         return httpx.Response(404)
 
     rec = Recorder(handler)
-    ai_providers._or_cache = None
     ai_providers.set_transport(httpx.MockTransport(rec))
     yield rec, state
     ai_providers.set_transport(None)
@@ -123,6 +141,77 @@ async def test_chat_ollama(client, ai_mock):
     r = await client.post(f"/api/projects/{pid}/ai/chat", json={"message": "hi", "model": "ollama:qwen2.5-coder:7b"})
     events = parse_sse(r.text)
     assert "".join(d["text"] for e, d in events if e == "delta") == "ollama"
+
+
+async def test_local_servers_are_listed_with_what_they_say(client, ai_mock):
+    data = (await client.get("/api/ai/models")).json()
+    qwen = next(m for m in data["models"] if m["id"] == "lmstudio:qwen/qwen3-30b")
+    assert (qwen["name"], qwen["context_length"], qwen["loaded"], qwen["local"]) == ("Qwen3 30B", 8192, True, True)
+    assert not any("embed" in m["id"] for m in data["models"])  # it cannot chat
+    assert data["providers"]["lmstudio"] == {"configured": True, "error": None}
+    assert "Запустите Magnitude" in data["providers"]["magnitude"]["error"]
+
+
+async def test_chat_lmstudio_gives_figures(client, ai_mock):
+    rec, _ = ai_mock
+    pid = await _project(client)
+    r = await client.post(f"/api/projects/{pid}/ai/chat", json={"message": "hi", "model": "lmstudio:qwen/qwen3-30b"})
+    events = parse_sse(r.text)
+    assert "".join(d["text"] for e, d in events if e == "delta") == "локально"
+    assert [e for e, _ in events].count("thinking") == 1
+    stats = events[-1][1]["stats"]
+    assert stats["output_tokens"] == 7 and stats["tokens_counted"] is True and stats["context_window"] == 8192
+    assert "authorization" not in rec.requests[-1].headers  # the OpenRouter key goes to OpenRouter only
+    saved = (await client.get(f"/api/projects/{pid}/chats/{events[0][1]['session_id']}")).json()
+    assert saved[-1]["meta"]["stats"]["output_tokens"] == 7
+
+
+async def test_a_small_context_gets_less_of_the_project_and_the_history_stays(client, ai_mock):
+    rec, _ = ai_mock
+    pid = await _project(client)
+    await client.post(f"/api/projects/{pid}/files", json={"path": "big.py", "is_dir": False, "content": "x = 1  # comment\n" * 6000})
+    session = None
+    for text in ("первый", "второй"):
+        body = {"message": text + " вопрос " * 900, "model": "lmstudio:qwen/qwen3-30b", "active_path": "big.py", "session_id": session}
+        events = parse_sse((await client.post(f"/api/projects/{pid}/ai/chat", json=body)).text)
+        assert events[-1][0] == "done", events[-1]
+        session = events[0][1]["session_id"]
+    sent = json.loads(rec.requests[-1].content)["messages"]
+    assert sum(len(m["content"]) for m in sent) < 24_000 and "path=big.py" in sent[1]["content"]
+    saved = (await client.get(f"/api/projects/{pid}/chats/{session}")).json()
+    assert len(saved) == 4 and len(saved[0]["content"]) > 6000
+
+
+async def test_failures_are_explained(client, ai_mock):
+    _, state = ai_mock
+    pid = await _project(client)
+
+    async def error_of(model):
+        r = await client.post(f"/api/projects/{pid}/ai/chat", json={"message": "hi", "model": model})
+        return parse_sse(r.text)[-1][1]["message"]
+
+    assert "Magnitude не отвечает" in await error_of("magnitude:any")
+    state["mode"] = "overflow"
+    assert "контекст" in await error_of("lmstudio:qwen/qwen3-30b")
+
+
+async def test_backup_model_never_goes_farther_away(client, ai_mock, monkeypatch):
+    from app.config import get_settings
+
+    rec, state = ai_mock
+    pid = await _project(client)
+
+    async def ask(model):
+        rec.requests.clear()
+        r = await client.post(f"/api/projects/{pid}/ai/chat", json={"message": "hi", "model": model})
+        return parse_sse(r.text), {q.url.host for q in rec.requests if q.url.path.endswith("/chat/completions")}
+
+    monkeypatch.setattr(get_settings(), "backup_model", "ollama:qwen2.5-coder:7b")
+    events, _ = await ask("magnitude:any")
+    assert events[-1][0] == "done" and any(e == "notice" and "запасная" in d["text"] for e, d in events)
+    monkeypatch.setattr(get_settings(), "backup_model", "openrouter:test/model-a")
+    events, hosts = await ask("magnitude:any")
+    assert events[-1][0] == "error" and "openrouter.ai" not in hosts
 
 
 async def test_chat_bad_model(client):

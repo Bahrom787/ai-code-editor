@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/menu";
 import { api, ApiError, streamSSE, type ChatRequest } from "@/lib/api";
 import { diffStats, parseEdits, splitSegments, type ProposedEdit } from "@/lib/edits";
-import type { AIMode, ChatMessage, ChatSession, ModelsResponse } from "@/lib/types";
+import type { AIMode, AnswerStats, ChatMessage, ChatSession, ModelsResponse } from "@/lib/types";
 import { basename, cn, formatRelative } from "@/lib/utils";
 
 import { allProblems, editKey, useIde } from "./store";
@@ -50,7 +50,7 @@ const MODES: { id: AIMode; label: string; hint: string }[] = [
   { id: "tests", label: "Тесты", hint: "Написать тесты" },
 ];
 
-type LiveMessage = ChatMessage & { streaming?: boolean };
+type LiveMessage = ChatMessage & { streaming?: boolean; thinking?: boolean };
 
 function useModels() {
   const [data, setData] = React.useState<ModelsResponse | null>(null);
@@ -71,8 +71,10 @@ function useModels() {
 function ModelPicker({ value, onChange, models, reload }: { value: string | null; onChange: (v: string) => void; models: ModelsResponse | null; reload: () => void }) {
   const current = models?.models.find((m) => m.id === value);
   const groups = [
-    { id: "openrouter", label: "OpenRouter" },
-    { id: "ollama", label: "Ollama (локально)" },
+    { id: "lmstudio", label: "LM Studio, на вашем компьютере" },
+    { id: "magnitude", label: "Magnitude, на вашем компьютере" },
+    { id: "ollama", label: "Ollama, на вашем компьютере" },
+    { id: "openrouter", label: "OpenRouter, в интернете" },
   ] as const;
   return (
     <DropdownMenu onOpenChange={(o) => o && reload()}>
@@ -91,13 +93,21 @@ function ModelPicker({ value, onChange, models, reload }: { value: string | null
               <DropdownMenuLabel>{g.label}</DropdownMenuLabel>
               {list.map((m) => (
                 <DropdownMenuItem key={m.id} disabled={!m.available} onSelect={() => onChange(m.id)}>
+                  {m.loaded !== null && (
+                    <span
+                      role="img"
+                      aria-label={m.loaded ? "загружена" : "не загружена"}
+                      title={m.loaded ? "Загружена в память" : "Загрузится при первом запросе"}
+                      className={cn("size-1.5 shrink-0 rounded-full", m.loaded ? "bg-add" : "border border-border-strong")}
+                    />
+                  )}
                   <span className="flex-1 truncate">{m.name}</span>
-                  {m.context_length && <span className="text-[10px] text-faint">{Math.round(m.context_length / 1000)}k</span>}
+                  {m.context_length && <span className="text-[10px] text-faint">{m.loaded === false && "до "}{Math.round(m.context_length / 1000)}k</span>}
                   {m.id === value && <Check />}
                 </DropdownMenuItem>
               ))}
               {err && <p className="px-2 pb-1.5 text-[11px] leading-snug text-warn">{err}</p>}
-              {!err && list.length === 0 && <p className="px-2 pb-1.5 text-[11px] text-faint">Моделей нет. Скачайте модель: ollama pull qwen2.5-coder</p>}
+              {!err && list.length === 0 && <p className="px-2 pb-1.5 text-[11px] text-faint">Сервер работает, но моделей в нём нет.</p>}
             </React.Fragment>
           );
         })}
@@ -208,7 +218,7 @@ function AssistantBody({ msg }: { msg: LiveMessage }) {
         ),
       )}
       {msg.streaming && !msg.content && (
-        <div className="flex gap-1 py-1" aria-label="Модель думает">
+        <div className="flex items-center gap-1 py-1" aria-label="Модель думает">
           {[0, 1, 2].map((i) => (
             <motion.span
               key={i}
@@ -217,8 +227,14 @@ function AssistantBody({ msg }: { msg: LiveMessage }) {
               transition={{ duration: 1, repeat: Infinity, delay: i * 0.15 }}
             />
           ))}
+          {msg.thinking && <span className="pl-1 text-[11px] text-faint">рассуждает</span>}
         </div>
       )}
+      {msg.meta?.notices?.map((text) => (
+        <p key={text} className="mt-2 text-[11px] text-warn">
+          {text}
+        </p>
+      ))}
       {msg.meta?.error && (
         <div className="mt-2 flex gap-2 rounded-md bg-del-soft px-2.5 py-2 text-xs text-del">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
@@ -226,6 +242,29 @@ function AssistantBody({ msg }: { msg: LiveMessage }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** What the answer took. Shown only as far as it is known. */
+function Figures({ stats }: { stats?: AnswerStats }) {
+  if (!stats?.output_tokens) return null;
+  const about = stats.tokens_counted ? "" : "≈ ";
+  const speed = stats.server_tokens_per_second ?? stats.tokens_per_second;
+  const parts = [
+    `${about}${stats.output_tokens} токенов`,
+    speed && `${Math.round(speed)} в секунду`,
+    stats.context_used && stats.context_used >= 0.01 && `контекст занят на ${Math.round(stats.context_used * 100)} %`,
+  ].filter(Boolean);
+  const details = [
+    stats.ttft_ms !== undefined && `Первый токен через ${(stats.ttft_ms / 1000).toFixed(1)} с`,
+    stats.queued_ms ? `в очереди ${(stats.queued_ms / 1000).toFixed(1)} с` : null,
+    stats.total_ms !== undefined && `всего ${(stats.total_ms / 1000).toFixed(1)} с`,
+    stats.input_tokens !== undefined && `на входе ${about}${stats.input_tokens} токенов`,
+  ].filter(Boolean);
+  return (
+    <Tooltip label={details.join(", ")}>
+      <span className="mt-1 inline-block cursor-default text-[11px] text-faint">{parts.join(", ")}</span>
+    </Tooltip>
   );
 }
 
@@ -297,7 +336,7 @@ export function AIPanel() {
       const st = useIde.getState();
       if (!text || !st.project || busy) return;
       if (!model) {
-        toast.error("Выберите модель. Если список пуст, настройте OPENROUTER_API_KEY или Ollama на сервере.");
+        toast.error("Выберите модель. Если список пуст, запустите LM Studio, Magnitude или Ollama либо задайте OPENROUTER_API_KEY на сервере.");
         return;
       }
       const m = modeArg ?? mode;
@@ -340,12 +379,18 @@ export function AIPanel() {
               setMessages((prev) => prev.map((x) => (x.id === tempId ? { ...x, meta: { ...x.meta, context_files: files } } : x)));
             } else if (event === "delta") {
               setMessages((prev) => prev.map((x) => (x.id === tempId ? { ...x, content: x.content + String(data.text) } : x)));
+            } else if (event === "thinking") {
+              setMessages((prev) => prev.map((x) => (x.id === tempId ? { ...x, thinking: true } : x)));
+            } else if (event === "notice") {
+              setMessages((prev) =>
+                prev.map((x) => (x.id === tempId ? { ...x, meta: { ...x.meta, notices: [...(x.meta.notices ?? []), String(data.text)] } } : x)),
+              );
             } else if (event === "done" || event === "error") {
               finalId = String(data.message_id ?? tempId);
               setMessages((prev) =>
                 prev.map((x) =>
                   x.id === tempId
-                    ? { ...x, id: finalId, streaming: false, meta: { ...x.meta, error: event === "error" ? String(data.message) : null } }
+                    ? { ...x, id: finalId, streaming: false, meta: { ...x.meta, error: event === "error" ? String(data.message) : null, stats: data.stats as AnswerStats | undefined } }
                     : x,
                 ),
               );
@@ -494,8 +539,8 @@ export function AIPanel() {
             </p>
             {noModels && (
               <div className="rounded-lg border border-border bg-panel-2 p-3 text-xs leading-relaxed">
-                <b className="font-medium text-fg">Нет доступных моделей.</b> Добавьте OPENROUTER_API_KEY в .env сервера или запустите Ollama
-                и скачайте модель, например <code className="font-mono">ollama pull qwen2.5-coder:7b</code>.
+                <b className="font-medium text-fg">Нет доступных моделей.</b> Запустите на этом компьютере LM Studio, Magnitude или Ollama либо
+                добавьте OPENROUTER_API_KEY в .env сервера. Редактор, терминал и GitHub работают и без ассистента.
               </div>
             )}
             {modelsError && <p className="text-xs text-del">{modelsError}</p>}
@@ -539,6 +584,7 @@ export function AIPanel() {
                     )}
                   </div>
                   <AssistantBody msg={msg} />
+                  <Figures stats={msg.meta?.stats} />
                   <ApplyAll msg={msg} />
                 </div>
               )}

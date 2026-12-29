@@ -1,0 +1,12 @@
+{
+  "classify": [
+    ["Привет, как дела?", "quick"], ["Реши уравнение 2x + 3 = 7", "algebra"], ["Solve for x: x^2 - 5x + 6 = 0", "algebra"], ["Kvadrat tenglama x^2=9", "algebra"],
+    ["Найди площадь треугольника со сторонами 3, 4, 5", "geometry"], ["What is the radius of the circle?", "geometry"],
+    ["Тело движется с ускорением 2 м/с²", "physics"], ["Find the momentum of the ball", "physics"],
+    ["SAT Math: linear functions practice", "sat_math"], ["Дай задание SAT по матем", "sat_math"], ["SAT reading passage questions", "sat_english"],
+    ["Check my IELTS essay", "ielts"], ["Как читать 你好吗", "chinese"], ["Слова HSK 2", "chinese"],
+    ["Напиши скрипт на Python", "programming"], ["Traceback (most recent call last)", "programming"], ["Отрефактори этот модуль", "refactoring"],
+    ["Сделай обзор литературы по теме", "research"], ["Составь план на неделю", "planning"], ["Plan my week", "planning"],
+    ["She sat down in the math class", "quick"], ["sat math practice", "sat_math"], ["Который час?", "quick"], ["Уголь дорожает?", "quick"]
+  ]
+}

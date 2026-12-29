@@ -1,0 +1,25 @@
+{
+  "note": "A copy of ai-core from Bahrom787/ai-code-editor. Do not edit here: change ai-core/ there and run tools/sync.mjs.",
+  "version": "1.1.0",
+  "files": {
+    "__init__.py": "3681bba57120c998dc0330085bbea6e46d590eb43d103e468ecfbbfe7326af5b",
+    "context.py": "b3be855fa8d074ee878961be3842262461ad415f35982b8586ef2690729db5f8",
+    "data.py": "a925eec9f6f7540c9ce8a53b54158c71f95afaa8e27ffc57b92e314c7e593024",
+    "errors.py": "ba8ecaba912e8f49d83b51851590117d30762967046ee45e9187c8620657bbb7",
+    "gateway.py": "f84fb9e22947313ce87dfcea9ba1492c057f13bc0fad4c13fb3a72146736c65d",
+    "httpx_transport.py": "b4144b1fbff3af7c3c8c9ec3a0cb2499051289702890303c03b5b6c5357e7267",
+    "limits.py": "d65f418f88cfd70760fb6c6facd394c37a9636f89e5be705273bfbf3cd9f1df2",
+    "model.py": "3480c718023abf6d83e26eaceaeff5c1f62726e37021704bf606efb96b785527",
+    "network.py": "509a23330311fa2fb37a37e5bb67f7d730bf253b602e4d1561355071f4518db9",
+    "privacy.py": "803f42528fb1af5db66463e4a08495ad2bfa4e34d83465d5d2e15988ef136fb2",
+    "protocol.py": "2704278b26c16c17915db34b5a0370ea79bab60b63fbf348d59c9607e5f8ff28",
+    "registry.py": "3fe323243d128512077ad52db63c7e76b2b16cf092ba212f1cb179a8acc395ee",
+    "routing.py": "d9db06c6dfaa8f71b343927312c9932d23a1bf3084c4059056cab9cb79938fda",
+    "thinking.py": "15db3c8bcc502f56f934c959866dc967db1b5cd4e267367928556269bba5d80b",
+    "contract/classify.json": "a397e7ad87bc80e74319fa8e3fdb0ef14b205a21f16abc44e4dcade65a8b8492",
+    "contract/messages.json": "5c407fe9200de88f8c9b4a36f8cee4a36d5c468398cfaac8b4c70a7f97df2ed2",
+    "contract/providers.json": "a517e7b2b3441d112131835042e56ec00452dffd836f80240be417934056515a",
+    "contract/routing.json": "6ac95b73ae728082cb6935064643bdba7b8d0ca5da371229094f0468bb381f1d",
+    "contract/secrets.json": "7dad65b15a06c37319db26406951a31ab62a07f754eac08030289597f336ef0b"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "base": [
+    ["lmstudio", "http://127.0.0.1:1234", "http://127.0.0.1:1234/v1"], ["lmstudio", "http://localhost:1234/v1/", "http://localhost:1234/v1"],
+    ["custom", "http://192.168.1.20:8000/openai/v1", "http://192.168.1.20:8000/openai/v1"],
+    ["magnitude", "http://127.0.0.1:10100", "http://127.0.0.1:10100/inference/v1"], ["magnitude", "", "http://127.0.0.1:10100/inference/v1"],
+    ["ollama", "http://host.docker.internal:11434", "http://host.docker.internal:11434/v1"],
+    ["openrouter", "https://openrouter.ai", "https://openrouter.ai/api/v1"], ["openai", "https://api.openai.com/v1", "https://api.openai.com/v1"],
+    ["anthropic", "https://api.anthropic.com/v1", "https://api.anthropic.com"],
+    ["gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "https://generativelanguage.googleapis.com"],
+    ["deepseek", "https://api.deepseek.com/v1", "https://api.deepseek.com/v1"], ["deepseek", "", "https://api.deepseek.com"],
+    ["qwen", "https://ws1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", "https://ws1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"]
+  ],
+  "refused": [["openai", "http://api.openai.com/v1"], ["lmstudio", "ftp://localhost"], ["custom", "https://user:pass@example.com/v1"], ["custom", "not an address"], ["nonsense", "http://localhost"]],
+  "network": [
+    ["http://localhost:1", "this-device"], ["http://127.8.0.1", "this-device"], ["http://[::1]:5", "this-device"], ["http://host.docker.internal:1", "this-device"], ["http://[::ffff:127.0.0.1]", "this-device"],
+    ["http://192.168.0.5", "private-network"], ["http://10.1.1.1", "private-network"], ["http://172.20.0.1", "private-network"], ["http://100.100.1.1", "private-network"], ["http://home-pc", "private-network"], ["https://pc.tail1.ts.net", "private-network"], ["http://[fd7a:115c:a1e0::1]", "private-network"],
+    ["http://172.32.0.1", "internet"], ["http://100.128.0.1", "internet"], ["https://openrouter.ai", "internet"], ["http://127.0.0.1.evil.com", "internet"], ["http://localhost.evil.com", "internet"], ["", "internet"]
+  ]
+}

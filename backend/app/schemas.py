@@ -104,10 +104,12 @@ class SearchHit(BaseModel):
 # ---------- AI ----------
 class ModelInfo(BaseModel):
     id: str
-    provider: Literal["openrouter", "ollama"]
+    provider: Literal["openrouter", "ollama", "lmstudio", "magnitude"]
     name: str
     available: bool
     context_length: int | None = None
+    loaded: bool | None = None  # None: the server does not say
+    local: bool = False
 
 
 class ModelsOut(BaseModel):

@@ -1,0 +1,20 @@
+{
+  "categories": {
+    "quick": { "needs": [] }, "algebra": { "needs": [] }, "geometry": { "needs": [] }, "physics": { "needs": [] },
+    "sat_math": { "needs": [] }, "sat_english": { "needs": [] }, "ielts": { "needs": [] }, "chinese": { "needs": [] },
+    "programming": { "needs": [] }, "refactoring": { "needs": [] }, "documents": { "needs": [] }, "research": { "needs": [] }, "planning": { "needs": [] }
+  },
+  "rules": [
+    ["sat_math", "(?<![A-Za-z])SAT(?![A-Za-z])[^.\\n]{0,60}(?:[Mm]ath|MATH|[Aa]lgebra|[Gg]eometry|[Мм]атем|[Аа]лгебр|[Гг]еометр|[Mm]atemat)|(?:[Mm]ath|[Мм]атем|[Mm]atemat)[^.\\n]{0,30}(?<![A-Za-z])SAT(?![A-Za-z])|(?<![A-Za-z])sat math", "case"],
+    ["sat_english", "(?<![A-Za-z])SAT(?![A-Za-z])[^.\\n]{0,60}(?:[Ee]nglish|[Rr]eading|[Ww]riting|[Gg]rammar|[Vv]erbal|[Аа]нглийск|[Чч]тени|[Гг]рамматик|[Ii]ngliz)|(?:[Ee]nglish|[Rr]eading|[Аа]нглийск|[Чч]тени)[^.\\n]{0,30}(?<![A-Za-z])SAT(?![A-Za-z])|(?<![A-Za-z])sat (?:english|reading|writing)", "case"],
+    ["ielts", "(?<![a-z])ielts(?![a-z])|айелтс|band score"],
+    ["chinese", "[\\u4e00-\\u9fff]{2,}|(?<![a-z])(?:hsk|pinyin|mandarin)(?![a-z])|китайск|иероглиф|пиньинь|xitoy"],
+    ["refactoring", "рефактор|(?<![a-z])refactor|улучши(?:те)? (?:этот |мой )?код|clean up (?:this |my )?code|kodni yaxshila"],
+    ["programming", "```|(?<![a-z])(?:def|function|class|const|import|select|public static)\\s+[a-z_*{(]|traceback|stack trace|(?<![a-z])(?:python|javascript|typescript|java|c\\+\\+|sql|html|css|git|docker|regex|api)(?![a-z])|программ(?:а|у|ы|ир)|(?<![а-яё])код(?:а|е|ом|у)?(?![а-яё])|функци[юяи][^.\\n]{0,20}(?:код|python|js)|dasturla|скрипт"],
+    ["geometry", "треугольн|окружност|(?<![а-яё])угл(?:а|ы|ов|у|ом)(?![а-яё])|(?<![а-яё])угол(?![а-яё])|радиус|площад|периметр|параллелограм|трапеци|гипотенуз|триангл|(?<![a-z])(?:triangle|circle|angle|radius|perimeter|polygon|hypotenuse|trapezoid)s?(?![a-z])|uchburchak|aylana|burchak"],
+    ["physics", "физик|скорост|ускорени|ньютон|(?<![а-яё])сил[аыуе](?![а-яё])|напряжени|сопротивлени|импульс|(?<![a-z])(?:physics|velocity|acceleration|newton|momentum|voltage|kinetic|joules?)(?![a-z])|fizika|tezlik|tezlanish"],
+    ["algebra", "уравнени|неравенств|многочлен|логарифм|(?<![а-яё])корень|дискриминант|упрост|разлож(?:и|ить)[^.\\n]{0,20}множител|(?<![a-z])(?:equation|inequality|polynomial|logarithm|factor|simplify|solve for|quadratic)(?![a-z])|tenglama|tengsizlik|soddalashtir|[a-z]\\s*\\^\\s*\\d|\\d\\s*[a-z]\\s*[+\\-]\\s*\\d+\\s*="],
+    ["research", "исследован|сравни(?:те)?[^.\\n]{0,40}(?:подход|вариант|источник)|обзор литератур|(?<![a-z])(?:research|literature review|compare approaches|sources on)(?![a-z])|tadqiqot"],
+    ["planning", "составь(?:те)? план|распланир|расписани|план (?:на|дня|недел)|(?<![a-z])(?:plan my|schedule|to-?do list|weekly plan)(?![a-z])|reja tuz|kun tartibi"]
+  ]
+}

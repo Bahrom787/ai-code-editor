@@ -21,7 +21,32 @@ export type Project = {
 export type FileMeta = { id: string; path: string; is_dir: boolean; version: number; size: number; updated_at: string };
 export type FileFull = FileMeta & { content: string };
 
-export type ModelInfo = { id: string; provider: "openrouter" | "ollama"; name: string; available: boolean; context_length: number | null };
+export type AIProvider = "openrouter" | "ollama" | "lmstudio" | "magnitude";
+export type ModelInfo = {
+  id: string;
+  provider: AIProvider;
+  name: string;
+  available: boolean;
+  context_length: number | null;
+  /** null: the server does not say. */
+  loaded: boolean | null;
+  /** Runs on a server of the user, not on the internet. */
+  local: boolean;
+};
+/** Figures of one answer. What the server did not give and could not be measured is missing. */
+export type AnswerStats = {
+  ttft_ms?: number;
+  total_ms?: number;
+  queued_ms?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  /** false: the counts are estimates. */
+  tokens_counted?: boolean;
+  tokens_per_second?: number;
+  server_tokens_per_second?: number;
+  context_window?: number;
+  context_used?: number;
+};
 export type ModelsResponse = { models: ModelInfo[]; default: string | null; providers: Record<string, { configured: boolean; error: string | null }> };
 
 export type ChatSession = { id: string; title: string; created_at: string; updated_at: string };
@@ -30,7 +55,7 @@ export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   model: string | null;
-  meta: { error?: string | null; context_files?: string[]; mode?: string; active_path?: string };
+  meta: { error?: string | null; context_files?: string[]; mode?: string; active_path?: string; notices?: string[]; stats?: AnswerStats };
   created_at: string;
 };
 export type AIMode = "chat" | "explain" | "refactor" | "fix" | "generate" | "tests";

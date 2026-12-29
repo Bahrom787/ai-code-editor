@@ -1,0 +1,84 @@
+{
+  "contract": 1,
+  "checked": "2026-12-28",
+  "aliases": { "custom": "openai-compatible", "vercel-ai-gateway": "vercel", "google": "gemini", "dashscope": "qwen" },
+  "providers": {
+    "magnitude": {
+      "name": "Magnitude", "dialect": "openai", "base": "http://127.0.0.1:10100/inference/v1", "root": "/inference/v1",
+      "key": "optional", "place": "local", "paid": false, "maxTokens": "max_tokens", "usage": true,
+      "sampling": ["temperature", "top_p", "top_k", "presence_penalty", "stop", "seed"], "effort": "listed",
+      "json": ["json_schema", "json_object"], "details": "list", "count": "anthropic",
+      "docs": "https://docs.magnitude.dev/api/overview"
+    },
+    "lmstudio": {
+      "name": "LM Studio", "dialect": "openai", "base": "http://127.0.0.1:1234/v1", "root": "/v1",
+      "key": "optional", "place": "local", "paid": false, "maxTokens": "max_tokens", "usage": true,
+      "sampling": ["temperature", "top_p", "top_k", "presence_penalty", "repeat_penalty", "stop", "seed"], "effort": "reasoning_effort",
+      "json": ["json_schema"], "details": "lmstudio", "count": null,
+      "docs": "https://lmstudio.ai/docs/developer/rest"
+    },
+    "ollama": {
+      "name": "Ollama", "dialect": "openai", "base": "http://127.0.0.1:11434/v1", "root": "/v1",
+      "key": "optional", "place": "local", "paid": false, "maxTokens": "max_tokens", "usage": true,
+      "sampling": ["temperature", "top_p", "presence_penalty", "stop", "seed"], "effort": "reasoning_effort",
+      "json": ["json_schema", "json_object"], "details": "ollama", "count": null,
+      "docs": "https://docs.ollama.com/api/openai-compatibility"
+    },
+    "openai-compatible": {
+      "name": "OpenAI-compatible", "dialect": "openai", "base": "http://127.0.0.1:8000/v1", "root": "/v1",
+      "key": "optional", "place": "address", "paid": false, "maxTokens": "max_tokens", "usage": true,
+      "sampling": ["temperature", "top_p", "top_k", "presence_penalty", "repeat_penalty", "stop", "seed"], "effort": "reasoning_effort",
+      "json": ["json_schema", "json_object"], "details": "list", "count": null,
+      "docs": "https://developers.openai.com/api/reference/resources/chat"
+    },
+    "openrouter": {
+      "name": "OpenRouter", "dialect": "openai", "base": "https://openrouter.ai/api/v1", "root": "/api/v1",
+      "key": "required", "place": "cloud", "paid": true, "maxTokens": "max_tokens", "usage": true,
+      "sampling": ["temperature", "top_p", "presence_penalty", "stop", "seed"], "effort": "reasoning",
+      "json": ["json_schema", "json_object"], "details": "list", "count": null,
+      "docs": "https://openrouter.ai/docs/api/reference/overview"
+    },
+    "vercel": {
+      "name": "Vercel AI Gateway", "dialect": "openai", "base": "https://ai-gateway.vercel.sh/v1", "root": "/v1",
+      "key": "required", "place": "cloud", "paid": true, "maxTokens": "max_tokens", "usage": true,
+      "sampling": ["temperature", "top_p", "stop"], "effort": "reasoning_effort",
+      "json": ["json_schema", "json_object"], "details": "list", "count": null,
+      "docs": "https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions"
+    },
+    "openai": {
+      "name": "OpenAI", "dialect": "openai", "base": "https://api.openai.com/v1", "root": "/v1",
+      "key": "required", "place": "cloud", "paid": true, "maxTokens": "max_completion_tokens", "usage": true,
+      "sampling": ["temperature", "top_p", "presence_penalty", "stop", "seed"], "effort": "reasoning_effort",
+      "json": ["json_schema", "json_object"], "details": "list", "count": null,
+      "docs": "https://developers.openai.com/api/reference/resources/chat"
+    },
+    "anthropic": {
+      "name": "Anthropic", "dialect": "anthropic", "base": "https://api.anthropic.com", "root": "", "version": "2026-10-21",
+      "key": "required", "place": "cloud", "paid": true, "maxTokens": "max_tokens", "usage": true,
+      "sampling": ["stop"], "effort": "output_config",
+      "json": ["json_schema"], "details": "list", "count": "anthropic",
+      "docs": "https://platform.claude.com/docs/en/api/messages"
+    },
+    "gemini": {
+      "name": "Google Gemini", "dialect": "gemini", "base": "https://generativelanguage.googleapis.com", "root": "",
+      "key": "required", "place": "cloud", "paid": true, "maxTokens": "maxOutputTokens", "usage": true,
+      "sampling": ["temperature", "top_p", "stop", "seed"], "effort": null,
+      "json": ["json_schema", "json_object"], "details": "list", "count": null,
+      "docs": "https://ai.google.dev/api/generate-content"
+    },
+    "deepseek": {
+      "name": "DeepSeek", "dialect": "openai", "base": "https://api.deepseek.com", "root": "",
+      "key": "required", "place": "cloud", "paid": true, "maxTokens": "max_tokens", "usage": true,
+      "sampling": ["temperature", "top_p", "stop"], "effort": "reasoning_effort",
+      "json": ["json_object"], "details": "list", "count": null,
+      "docs": "https://api-docs.deepseek.com/api/create-chat-completion"
+    },
+    "qwen": {
+      "name": "Qwen (Alibaba Model Studio)", "dialect": "openai", "base": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "root": "/compatible-mode/v1",
+      "key": "required", "place": "cloud", "paid": true, "maxTokens": "max_completion_tokens", "usage": true,
+      "sampling": ["temperature", "top_p", "presence_penalty", "stop", "seed"], "effort": "enable_thinking",
+      "json": ["json_schema", "json_object"], "details": "list", "count": null,
+      "docs": "https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions"
+    }
+  }
+}

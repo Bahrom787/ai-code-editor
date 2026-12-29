@@ -1,0 +1,20 @@
+[
+  { "name": "openai 401", "status": 401, "body": "{\"error\":{\"message\":\"Incorrect API key provided\",\"code\":\"invalid_api_key\"}}", "code": "unauthorized" },
+  { "name": "openrouter no credits", "status": 402, "body": "{\"error\":{\"code\":402,\"message\":\"Insufficient credits\"}}", "code": "no-credits" },
+  { "name": "openrouter key budget", "status": 403, "body": "{\"error\":{\"code\":403,\"message\":\"Key limit exceeded\",\"metadata\":{\"limit_source\":\"key\",\"limit_usd\":5}}}", "code": "no-credits" },
+  { "name": "openai out of quota is not a wait", "status": 429, "body": "{\"error\":{\"message\":\"You exceeded your current quota\",\"code\":\"insufficient_quota\"}}", "code": "no-credits" },
+  { "name": "rate limit with a wait", "status": 429, "headers": { "Retry-After": "7" }, "body": "{\"error\":{\"message\":\"Rate limit reached\"}}", "code": "rate-limited", "retry_after": 7 },
+  { "name": "retry-after as a date is ignored", "status": 429, "headers": { "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" }, "body": "", "code": "rate-limited", "retry_after": null },
+  { "name": "anthropic overloaded", "status": 529, "body": "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}", "code": "server" },
+  { "name": "anthropic too large", "status": 413, "body": "{\"type\":\"error\",\"error\":{\"type\":\"request_too_large\",\"message\":\"Request exceeds the maximum size\"}}", "code": "context-overflow" },
+  { "name": "anthropic long prompt", "status": 400, "body": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"prompt is too long: 210000 tokens > 200000 maximum\"}}", "code": "context-overflow" },
+  { "name": "magnitude memory", "status": 503, "body": "{\"error\":{\"code\":\"memory_shortage\",\"message\":\"The model does not fit\"}}", "code": "out-of-memory" },
+  { "name": "magnitude host", "status": 421, "body": "Invalid Host header", "code": "bad-address" },
+  { "name": "lm studio context", "status": 400, "body": "{\"error\":\"Trying to keep the first 5000 tokens when context the overflows. The number of tokens to keep from the initial prompt is greater than the context length.\"}", "code": "context-overflow" },
+  { "name": "lm studio no model", "status": 400, "body": "{\"error\":{\"message\":\"No models loaded. Please load a model in the developer page\"}}", "code": "no-model-loaded" },
+  { "name": "ollama model missing", "status": 404, "body": "{\"error\":{\"message\":\"model 'qwen9' not found\"}}", "code": "model-not-found" },
+  { "name": "model without images", "status": 400, "body": "{\"error\":{\"message\":\"This model does not support image input\"}}", "code": "no-vision" },
+  { "name": "gemini list", "status": 400, "body": "[{\"error\":{\"code\":400,\"message\":\"Invalid value at 'contents'\",\"status\":\"INVALID_ARGUMENT\"}}]", "code": "bad-request" },
+  { "name": "proxy page", "status": 502, "body": "<html><h1>Bad gateway</h1></html>", "code": "server" },
+  { "name": "plain 404", "status": 404, "body": "", "code": "model-not-found" }
+]
