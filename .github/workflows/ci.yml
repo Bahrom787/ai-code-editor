@@ -76,7 +76,7 @@ jobs:
         run: |
           chcp 65001 >nul
           mkdir "C:\Проверка ИИ"
-          tar -xf ai-core\check-ai.zip -C "C:\Проверка ИИ"
+          powershell -Command "Expand-Archive ai-core\check-ai.zip 'C:\Проверка ИИ'"
           cd /d "C:\Проверка ИИ"
           call check-ai.cmd --list
           if %errorlevel% neq 1 exit /b 1
