@@ -1,13 +1,13 @@
 # Phase 2: отчёт
 
-**Промежуточный, 28.12.2026.** Phase 2 не закончена: библиотека подключена к четырём приложениям из десяти, остальные ждут решений. Phase 3 не начиналась. Ни один PR не слит.
+**Промежуточный, 29.12.2026.** Phase 2 не закончена: библиотека подключена к четырём приложениям из десяти, остальные ждут решений. Phase 3 не начиналась. Ни один PR не слит.
 
 ## Готово
 
 - План и сравнение архитектур: [AI_GATEWAY_ARCHITECTURE.md](AI_GATEWAY_ARCHITECTURE.md).
 - Контракт одиннадцати провайдеров и библиотека на Python и TypeScript.
 - AI Code Editor, AI IELTS, itLearn и UpgradeMyself работают через неё, прежние настройки сохранены.
-- Скрипт проверки настоящих моделей для Windows.
+- Один файл для Windows проверяет настоящие модели сразу для шести приложений: [LOCAL_AI_SETUP.md](LOCAL_AI_SETUP.md). PR с ИИ сливаются только после его отчёта и вашего подтверждения.
 
 ## Матрица требований Phase 2
 
@@ -40,10 +40,10 @@
 | --- | --- |
 | AI Code Editor | [PR №4](https://github.com/Bahrom787/ai-code-editor/pull/4) открыт |
 | AI IELTS | [PR №2](https://github.com/Bahrom787/ai-IELTS/pull/2) открыт |
-| itLearn | [PR №4](https://github.com/Bahrom787/itlearn/pull/4) открыт, построен на PR №2 того же репозитория: сначала №2, потом №4 |
+| itLearn | [PR №4](https://github.com/Bahrom787/itlearn/pull/4) открыт, база main |
 | UpgradeMyself | [PR №15](https://github.com/Bahrom787/upgrademyself/pull/15) открыт |
-| LIFEOS | ждёт слияния PR №10 и №11 и минут GitHub |
-| Aether | ждёт ручного теста на Windows |
+| LIFEOS | общей библиотеки ещё нет, ждёт слияния PR №10 и №11 и минут GitHub; комплект проверяет только способность модели |
+| Aether | общей библиотеки ещё нет, ждёт ручного теста на Windows; его собственный ИИ-клиент проверяет комплект |
 | 2027go | ждёт стабильной 1.0.0 |
 | Selfdev | ИИ нет, нужно решение |
 | AI Finance | ждёт PR №1 |
